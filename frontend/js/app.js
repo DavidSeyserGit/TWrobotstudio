@@ -7,6 +7,7 @@ import { $ } from "./ui.js";
 
 let currentPath = "$HOME";
 let monacoEditor = null;
+let monacoDiffEditor = null;
 let monacoReady = false;
 let monacoFailed = false;
 const openTabs = new Map();
@@ -16,13 +17,21 @@ let monacoLoadTimer = null;
 let suppressEditorChange = false;
 let syncTimer = null;
 let syncPollTimer = null;
-const SYNC_POLL_MS = 3000;
+let diffMode = false;
+const SYNC_POLL_MS = 10000;
+const THEME_KEY = "rws-theme";
 
 function init() {
+  applyStoredTheme();
   $("btn-connect").addEventListener("click", onConnect);
   $("btn-refresh").addEventListener("click", onRefresh);
   $("btn-disconnect").addEventListener("click", onDisconnect);
+  $("btn-theme").addEventListener("click", toggleTheme);
+  $("btn-pull-robot").addEventListener("click", onPullFromRobot);
   $("btn-push-robot").addEventListener("click", onPushToRobot);
+  $("btn-load-draft").addEventListener("click", onLoadDraft);
+  $("btn-diff-draft").addEventListener("click", onShowDiff);
+  $("btn-discard-local").addEventListener("click", onDiscardLocalChanges);
   document.addEventListener("keydown", onKeyDown);
 
   renderTaskTree([]);
@@ -30,6 +39,40 @@ function init() {
 
   initMonaco();
   restoreSession();
+}
+
+function applyStoredTheme() {
+  const theme = localStorage.getItem(THEME_KEY) || "light";
+  document.documentElement.dataset.theme = theme;
+  updateThemeButton(theme);
+}
+
+function toggleTheme() {
+  const current = document.documentElement.dataset.theme || "light";
+  const next = current === "dark" ? "light" : "dark";
+  localStorage.setItem(THEME_KEY, next);
+  document.documentElement.dataset.theme = next;
+  updateThemeButton(next);
+  applyMonacoTheme();
+}
+
+function updateThemeButton(theme) {
+  const button = $("btn-theme");
+  if (!button) {
+    return;
+  }
+  button.textContent = theme === "dark" ? "☀" : "◐";
+  button.title = theme === "dark" ? "Use light mode" : "Use dark mode";
+}
+
+function getMonacoTheme() {
+  return document.documentElement.dataset.theme === "dark" ? "vs-dark" : "vs";
+}
+
+function applyMonacoTheme() {
+  if (monacoReady) {
+    monaco.editor.setTheme(getMonacoTheme());
+  }
 }
 
 function onKeyDown(event) {
@@ -45,6 +88,92 @@ function onPushToRobot() {
   if (activeTab) {
     saveTab(activeTab, { force: true });
   }
+}
+
+async function onPullFromRobot() {
+  const tab = activeTab ? openTabs.get(activeTab) : null;
+  if (!tab) {
+    return;
+  }
+  if (tab.dirty && !confirm("Discard local editor changes and pull from robot?")) {
+    return;
+  }
+
+  const res = await api.module(tab.task, tab.module);
+  if (!res.ok) {
+    alert(`Could not pull module: ${res.data.error || `HTTP ${res.status}`}`);
+    return;
+  }
+
+  applySyncedContent(activeTab, res.text || "");
+  setSyncStatus("Pulled from robot");
+}
+
+async function onLoadDraft() {
+  const tab = activeTab ? openTabs.get(activeTab) : null;
+  if (!tab) {
+    return;
+  }
+
+  const res = await api.draft(tab.task, tab.module);
+  if (!res.ok) {
+    alert(`Could not load draft: ${res.data.error || `HTTP ${res.status}`}`);
+    tab.hasDraft = false;
+    updateActionButtons();
+    return;
+  }
+
+  tab.content = res.text || "";
+  tab.dirty = tab.content !== tab.lastSyncedContent;
+  tab.saveError = false;
+  tab.loadWarning = false;
+  tab.loadMessage = null;
+  setEditorValue(tab.content);
+  renderTabs();
+  updateSyncStatus();
+}
+
+async function onShowDiff() {
+  const tab = activeTab ? openTabs.get(activeTab) : null;
+  if (!tab) {
+    return;
+  }
+
+  if (diffMode) {
+    closeDiffView();
+    return;
+  }
+
+  const res = await api.module(tab.task, tab.module);
+  if (!res.ok) {
+    alert(`Could not load diff: ${res.data.error || `HTTP ${res.status}`}`);
+    return;
+  }
+
+  showDiffView(res.text || "", tab.content);
+}
+
+function onDiscardLocalChanges() {
+  if (!activeTab) {
+    return;
+  }
+  const tab = openTabs.get(activeTab);
+  if (!tab?.dirty) {
+    return;
+  }
+  if (!confirm("Discard local editor changes?")) {
+    return;
+  }
+
+  tab.content = tab.lastSyncedContent;
+  tab.dirty = false;
+  tab.conflict = false;
+  tab.saveError = false;
+  tab.loadWarning = false;
+  tab.loadMessage = null;
+  setEditorValue(tab.content);
+  renderTabs();
+  updateSyncStatus();
 }
 
 function initMonaco() {
@@ -68,6 +197,7 @@ function initMonaco() {
     }
     registerRapidLanguage();
     monacoReady = true;
+    applyMonacoTheme();
     ensureEditor();
   }, () => {
     monacoFailed = true;
@@ -130,6 +260,7 @@ async function onConnect() {
 
 async function onRefresh() {
   await loadData();
+  await refreshOpenDraftStates();
 }
 
 async function onDisconnect() {
@@ -270,16 +401,19 @@ function addTab(id, label, content, task, module) {
     saveError: false,
     loadWarning: false,
     loadMessage: null,
+    hasDraft: false,
     lastSyncedContent: content,
     path: null,
   });
   renderTabs();
   activateTab(id);
   ensureEditor();
+  refreshDraftState(id);
 }
 
 function activateTab(id) {
   activeTab = id;
+  closeDiffView();
   setEditorValue(getActiveContent());
   updateSyncStatus();
   renderTabs();
@@ -303,6 +437,7 @@ function closeTab(event, id) {
 function closeAllTabs() {
   openTabs.clear();
   activeTab = null;
+  closeDiffView();
   $("editor-placeholder").style.display = "flex";
   setEditorValue("");
   renderTabs();
@@ -316,7 +451,32 @@ function getActiveContent() {
   return openTabs.get(activeTab).content;
 }
 
+function applySyncedContent(id, content) {
+  const tab = openTabs.get(id);
+  if (!tab) {
+    return;
+  }
+
+  tab.content = content;
+  tab.lastSyncedContent = content;
+  tab.dirty = false;
+  tab.conflict = false;
+  tab.saveError = false;
+  tab.loadWarning = false;
+  tab.loadMessage = null;
+
+  if (id === activeTab) {
+    setEditorValue(content);
+  }
+
+  renderTabs();
+  updateSyncStatus();
+}
+
 function setEditorValue(content) {
+  if (diffMode) {
+    closeDiffView();
+  }
   suppressEditorChange = true;
   if (monacoEditor) {
     monacoEditor.setValue(content);
@@ -334,9 +494,10 @@ function ensureEditor() {
 
   $("editor-placeholder").style.display = "none";
 
-  if (monacoEditor) {
+  if (monacoEditor || monacoDiffEditor) {
     setEditorValue(getActiveContent());
-    monacoEditor.layout();
+    monacoEditor?.layout();
+    monacoDiffEditor?.layout();
     return;
   }
 
@@ -349,7 +510,7 @@ function ensureEditor() {
     monacoEditor = monaco.editor.create($("editor-container"), {
       value: getActiveContent(),
       language: "rapid",
-      theme: "vs-dark",
+      theme: getMonacoTheme(),
       automaticLayout: true,
       minimap: { enabled: false },
       fontSize: 13,
@@ -375,6 +536,59 @@ function ensureEditor() {
   }
 
   setEditorValue(getActiveContent());
+}
+
+function showDiffView(originalContent, modifiedContent) {
+  if (!monacoReady) {
+    alert("Diff view requires Monaco to finish loading.");
+    return;
+  }
+
+  diffMode = true;
+  if (fallbackEditor) {
+    fallbackEditor.remove();
+    fallbackEditor = null;
+  }
+  if (monacoEditor) {
+    monacoEditor.dispose();
+    monacoEditor = null;
+  }
+  if (!monacoDiffEditor) {
+    monacoDiffEditor = monaco.editor.createDiffEditor($("editor-container"), {
+      theme: getMonacoTheme(),
+      automaticLayout: true,
+      minimap: { enabled: false },
+      fontSize: 13,
+      renderSideBySide: true,
+      originalEditable: false,
+    });
+  }
+
+  const originalModel = monaco.editor.createModel(originalContent, "rapid");
+  const modifiedModel = monaco.editor.createModel(modifiedContent, "rapid");
+  const oldModel = monacoDiffEditor.getModel();
+  monacoDiffEditor.setModel({ original: originalModel, modified: modifiedModel });
+  oldModel?.original?.dispose();
+  oldModel?.modified?.dispose();
+  $("btn-diff-draft").textContent = "Close Diff";
+  setSyncStatus("Diff: robot left, editor right");
+}
+
+function closeDiffView() {
+  if (!diffMode && !monacoDiffEditor) {
+    return;
+  }
+
+  diffMode = false;
+  if (monacoDiffEditor) {
+    const model = monacoDiffEditor.getModel();
+    model?.original?.dispose();
+    model?.modified?.dispose();
+    monacoDiffEditor.dispose();
+    monacoDiffEditor = null;
+  }
+  $("btn-diff-draft").textContent = "Diff";
+  ensureEditor();
 }
 
 function renderTabs() {
@@ -410,7 +624,7 @@ function renderTabs() {
     close.addEventListener("click", (e) => closeTab(e, id));
     container.appendChild(el);
   });
-  updatePushButton();
+  updateActionButtons();
 }
 
 function onEditorChanged(content) {
@@ -488,7 +702,7 @@ async function syncOpenTabsFromController() {
 
 async function syncTabFromController(id) {
   const tab = openTabs.get(id);
-  if (!tab || tab.saving) {
+  if (!tab || tab.saving || diffMode) {
     return;
   }
 
@@ -514,19 +728,7 @@ async function syncTabFromController(id) {
     return;
   }
 
-  tab.content = remoteContent;
-  tab.lastSyncedContent = remoteContent;
-  tab.dirty = false;
-  tab.conflict = false;
-  tab.saveError = false;
-  tab.loadWarning = false;
-  tab.loadMessage = null;
-
-  if (id === activeTab) {
-    setEditorValue(remoteContent);
-  }
-
-  renderTabs();
+  applySyncedContent(id, remoteContent);
 }
 
 function updateSyncStatus() {
@@ -547,18 +749,44 @@ function updateSyncStatus() {
   } else {
     setSyncStatus("Sync idle");
   }
-  updatePushButton();
+  updateActionButtons();
 }
 
 function setSyncStatus(message) {
   $("status-sync").textContent = message;
 }
 
-function updatePushButton() {
-  const button = $("btn-push-robot");
+function updateActionButtons() {
+  const pushButton = $("btn-push-robot");
+  const draftButton = $("btn-load-draft");
+  const pullButton = $("btn-pull-robot");
+  const diffButton = $("btn-diff-draft");
+  const discardButton = $("btn-discard-local");
   const tab = activeTab ? openTabs.get(activeTab) : null;
-  button.disabled = !tab || tab.saving;
-  button.textContent = tab?.saving ? "Pushing..." : "Push to Robot";
+  pushButton.disabled = !tab || tab.saving;
+  pushButton.textContent = tab?.saving ? "Pushing..." : "Push to Robot";
+  pullButton.disabled = !tab || tab.saving;
+  draftButton.disabled = !tab || !tab.hasDraft || tab.saving;
+  diffButton.disabled = !tab || tab.saving;
+  diffButton.textContent = diffMode ? "Close Diff" : "Diff";
+  discardButton.disabled = !tab || !tab.dirty || tab.saving;
+}
+
+async function refreshDraftState(id) {
+  const tab = openTabs.get(id);
+  if (!tab) {
+    return;
+  }
+
+  const res = await api.draft(tab.task, tab.module);
+  tab.hasDraft = res.ok;
+  if (id === activeTab) {
+    updateActionButtons();
+  }
+}
+
+async function refreshOpenDraftStates() {
+  await Promise.all(Array.from(openTabs.keys()).map(refreshDraftState));
 }
 
 async function loadFiles(path) {

@@ -12,7 +12,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from flask import Flask, send_from_directory
 
 from backend.config import Config
-from backend.routes import auth_bp, system_bp, files_bp, rapid_bp
+from backend.routes import auth_bp, system_bp, files_bp, rapid_bp, drafts_bp
 
 
 def create_app():
@@ -22,6 +22,7 @@ def create_app():
     app.register_blueprint(system_bp)
     app.register_blueprint(files_bp)
     app.register_blueprint(rapid_bp)
+    app.register_blueprint(drafts_bp)
 
     @app.route("/")
     def index():

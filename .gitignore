@@ -33,6 +33,7 @@ dist/
 build/
 
 # Robot/controller local artifacts
+.drafts/
 backups/
 *.bak
 *.backup

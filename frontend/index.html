@@ -8,20 +8,17 @@
 </head>
 <body>
   <div class="app">
-    <header class="app-header">
-      <div class="header-title">ABB ROBOT</div>
-      <div class="header-actions">
-        <button id="btn-refresh" class="icon-btn" title="Refresh">↻</button>
-        <button id="btn-disconnect" class="icon-btn" title="Disconnect">⏻</button>
-      </div>
-    </header>
-
     <div class="connection-bar" id="connection-bar">
       <div class="connection-fields">
         <input type="text" id="robot-ip" placeholder="Robot IP" value="192.168.125.1">
         <input type="text" id="username" placeholder="Username" value="Default User">
         <input type="password" id="password" placeholder="Password" value="robotics">
         <button id="btn-connect">Connect</button>
+      </div>
+      <div class="connection-actions">
+        <button id="btn-theme" class="icon-btn" title="Toggle dark mode">◐</button>
+        <button id="btn-refresh" class="icon-btn" title="Refresh">↻</button>
+        <button id="btn-disconnect" class="icon-btn" title="Disconnect">⏻</button>
       </div>
       <div id="connect-status" class="status hidden"></div>
     </div>
@@ -40,6 +37,10 @@
         <div class="editor-bar">
           <div class="editor-tabs" id="editor-tabs"></div>
           <div class="editor-actions">
+            <button id="btn-pull-robot" class="tool-btn" disabled>Pull</button>
+            <button id="btn-load-draft" class="tool-btn" disabled>Load Draft</button>
+            <button id="btn-diff-draft" class="tool-btn" disabled>Diff</button>
+            <button id="btn-discard-local" class="tool-btn" disabled>Discard</button>
             <button id="btn-push-robot" class="tool-btn primary" disabled>Push to Robot</button>
           </div>
         </div>

@@ -87,6 +87,9 @@ export const api = {
   tasks: () => request("GET", "/api/rapid/tasks"),
   module: (task, module) => requestText("GET", `/api/rapid/module?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`),
   saveModule: (task, module, content) => sendText("PUT", `/api/rapid/module?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`, content),
+  listDrafts: () => request("GET", "/api/drafts"),
+  draft: (task, module) => requestText("GET", `/api/draft?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`),
+  draftDiff: (task, module) => requestText("GET", `/api/draft/diff?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`),
   listFiles: (path) => request("GET", `/api/files?path=${encodeURIComponent(path)}`),
   getFile: (path) => request("GET", `/api/file?path=${encodeURIComponent(path)}`),
 };

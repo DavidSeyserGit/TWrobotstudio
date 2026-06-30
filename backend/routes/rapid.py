@@ -1,5 +1,6 @@
 """RAPID task / module endpoints."""
 
+import difflib
 import urllib.parse
 from html.parser import HTMLParser
 
@@ -170,6 +171,22 @@ def _module_candidates(task, module):
     ]
 
 
+def read_module_source(task, module, session_id):
+    """Read RAPID module source from the controller filesystem."""
+    for path in _module_candidates(task, module):
+        try:
+            resp = rws_request("GET", path, session_id)
+            _log(f"module {path} -> {resp.status_code} len={len(resp.content)}")
+            if resp.status_code < 400:
+                return {"content": resp.content, "path": path}
+        except RWSClientError:
+            raise
+        except Exception as exc:
+            _log(f"module {path} failed: {exc}")
+
+    raise FileNotFoundError(module)
+
+
 def _controller_file_path(file_service_path):
     """Convert a fileservice URL path to the controller file path form."""
     prefix = "/fileservice/"
@@ -280,22 +297,45 @@ def module_content():
     if not task or not module:
         return jsonify({"error": "task and module are required"}), 400
 
-    for path in _module_candidates(task, module):
-        try:
-            resp = rws_request("GET", path, _session_id())
-            _log(f"module {path} -> {resp.status_code} len={len(resp.content)}")
-            if resp.status_code < 400:
-                response = Response(
-                    resp.content,
-                    status=200,
-                    content_type="text/plain; charset=utf-8",
-                )
-                response.headers["X-Module-Path"] = path
-                return response
-        except Exception as exc:
-            _log(f"module {path} failed: {exc}")
+    try:
+        source = read_module_source(task, module, _session_id())
+    except RWSClientError as exc:
+        return jsonify({"error": str(exc)}), 502
+    except FileNotFoundError:
+        return jsonify({"error": "module not found", "task": task, "module": module}), 404
 
-    return jsonify({"error": "module not found", "task": task, "module": module}), 404
+    response = Response(
+        source["content"],
+        status=200,
+        content_type="text/plain; charset=utf-8",
+    )
+    response.headers["X-Module-Path"] = source["path"]
+    return response
+
+
+@rapid_bp.route("/rapid/module/diff", methods=["POST"])
+def module_diff():
+    """Return a diff between controller source and provided editor content."""
+    task = request.args.get("task", "")
+    module = request.args.get("module", "")
+    if not task or not module:
+        return jsonify({"error": "task and module are required"}), 400
+
+    edited = request.get_data(as_text=True)
+    try:
+        source = read_module_source(task, module, _session_id())["content"].decode("utf-8")
+    except RWSClientError as exc:
+        return jsonify({"error": str(exc)}), 502
+    except FileNotFoundError:
+        return jsonify({"error": "module not found", "task": task, "module": module}), 404
+
+    diff = "".join(difflib.unified_diff(
+        source.splitlines(keepends=True),
+        edited.splitlines(keepends=True),
+        fromfile=f"controller/{task}/{module}.mod",
+        tofile=f"editor/{task}/{module}.mod",
+    ))
+    return Response(diff, content_type="text/plain; charset=utf-8")
 
 
 @rapid_bp.route("/rapid/module", methods=["PUT"])

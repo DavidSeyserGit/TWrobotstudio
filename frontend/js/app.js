@@ -1,0 +1,556 @@
+/**
+ * Main application logic for the ABB Robot RWS Studio UI.
+ */
+
+import { api, clearSessionId } from "./api.js";
+import { $, escapeHtml } from "./ui.js";
+
+let currentPath = "$HOME";
+let monacoEditor = null;
+let monacoReady = false;
+let monacoFailed = false;
+const openTabs = new Map();
+let activeTab = null;
+let fallbackEditor = null;
+let monacoLoadTimer = null;
+let suppressEditorChange = false;
+let syncTimer = null;
+let syncPollTimer = null;
+const SYNC_POLL_MS = 3000;
+
+function init() {
+  $("btn-connect").addEventListener("click", onConnect);
+  $("btn-refresh").addEventListener("click", onRefresh);
+  $("btn-disconnect").addEventListener("click", onDisconnect);
+  $("btn-push-robot").addEventListener("click", onPushToRobot);
+  document.addEventListener("keydown", onKeyDown);
+
+  renderTaskTree([]);
+  renderFileTree([]);
+
+  initMonaco();
+  restoreSession();
+}
+
+function onKeyDown(event) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    if (activeTab) {
+      saveTab(activeTab, { force: true });
+    }
+  }
+}
+
+function onPushToRobot() {
+  if (activeTab) {
+    saveTab(activeTab, { force: true });
+  }
+}
+
+function initMonaco() {
+  if (!monacoLoadTimer) {
+    monacoLoadTimer = setTimeout(() => {
+      monacoFailed = true;
+      ensureEditor();
+    }, 3000);
+  }
+
+  if (typeof require === "undefined") {
+    setTimeout(initMonaco, 100);
+    return;
+  }
+
+  require.config({ paths: { vs: "https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs" } });
+  require(["vs/editor/editor.main"], () => {
+    if (monacoLoadTimer) {
+      clearTimeout(monacoLoadTimer);
+      monacoLoadTimer = null;
+    }
+    registerRapidLanguage();
+    monacoReady = true;
+    ensureEditor();
+  }, () => {
+    monacoFailed = true;
+    ensureEditor();
+  });
+}
+
+function registerRapidLanguage() {
+  monaco.languages.register({ id: "rapid" });
+  monaco.languages.setMonarchTokensProvider("rapid", {
+    defaultToken: "",
+    tokenPostfix: "",
+    keywords: [
+      "MODULE", "ENDMODULE", "PROC", "ENDPROC", "FUNC", "ENDFUNC", "TRAP", "ENDTRAP",
+      "VAR", "PERS", "CONST", "LOCAL", "TASK", "GLOBAL", "TOOLDATA", "WOBJDATA",
+      "SPEEDDATA", "ZONEDATA", "IF", "THEN", "ELSE", "ENDIF", "FOR", "FROM", "TO",
+      "STEP", "ENDFOR", "WHILE", "ENDWHILE", "TEST", "CASE", "DEFAULT", "ENDTEST",
+      "WAITTIME", "MoveL", "MoveJ", "MoveC", "Set", "Reset", "PulseDO", "WaitUntil",
+      "TPWrite", "ErrWrite", "Stop", "EXIT", "RETURN", "CALL",
+    ],
+    operators: [":=", "=", "+", "-", "*", "/", "<", ">", "<=", ">=", "<>", "\\", "%"],
+    symbols: /[:=><~&|+\-*\/\^%]+/,
+    tokenizer: {
+      root: [
+        [/[a-zA-Z_][\w_]*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
+        [/[0-9]+(\.[0-9]+)?/, "number"],
+        [/"/, "string", "@string"],
+        [/[\[\]\(\)\{\},;!]/, "delimiter"],
+        [/@symbols/, { cases: { "@operators": "operator", "@default": "" } }],
+        [/%.*$/, "comment"],
+      ],
+      string: [
+        [/[^"]+/, "string"],
+        [/"/, "string", "@pop"],
+      ],
+    },
+  });
+}
+
+async function onConnect() {
+  const ip = $("robot-ip").value.trim();
+  if (!ip) return alert("Enter a robot IP.");
+
+  const res = await api.connect(ip);
+  if (!res.ok) {
+    alert(res.data.error || `HTTP ${res.status}`);
+    setConnectionUI(false);
+    return;
+  }
+
+  const loginRes = await api.login($("username").value, $("password").value);
+  if (!loginRes.ok || !loginRes.data.ok) {
+    alert(loginRes.data.error || `Login failed (${loginRes.status})`);
+    setConnectionUI(false);
+    return;
+  }
+
+  onAuthenticated(ip);
+}
+
+async function onRefresh() {
+  await loadData();
+}
+
+async function onDisconnect() {
+  await api.logout();
+  clearSessionId();
+  stopSyncLoop();
+  setConnectionUI(false);
+  $("robot-name").textContent = "IRC5 (disconnected)";
+  $("status-robot").textContent = "No robot";
+  setSyncStatus("Sync idle");
+  renderTaskTree([]);
+  renderFileTree([]);
+  closeAllTabs();
+}
+
+function onAuthenticated(ip) {
+  setConnectionUI(true);
+  $("robot-name").textContent = `IRC5 (${ip})`;
+  $("status-robot").textContent = `IRC5 (${ip})`;
+  startSyncLoop();
+  loadData();
+}
+
+async function restoreSession() {
+  const res = await api.me();
+  if (!res.ok) return;
+
+  const { authenticated, ip } = res.data;
+  if (ip) {
+    $("robot-ip").value = ip;
+  }
+
+  if (authenticated && ip) {
+    onAuthenticated(ip);
+  }
+}
+
+function setConnectionUI(connected) {
+  $("connection-bar").classList.toggle("connected", connected);
+}
+
+async function loadData() {
+  await loadTasks();
+  await loadFiles(currentPath);
+}
+
+async function loadTasks() {
+  const res = await api.tasks();
+  if (!res.ok) {
+    renderTaskTree([]);
+    return;
+  }
+  renderTaskTree(res.data.tasks || []);
+}
+
+function renderTaskTree(tasks) {
+  const container = $("task-tree");
+  container.innerHTML = "";
+
+  if (tasks.length === 0) {
+    container.innerHTML = `<div class="tree-node"><span class="label" style="color:var(--text-muted)">No tasks loaded</span></div>`;
+    return;
+  }
+
+  tasks.forEach((task) => {
+    const taskNode = createTreeNode(task.name, "⚙", true);
+    const state = document.createElement("span");
+    state.className = "state-label";
+    state.textContent = task.state || "";
+    state.style.cssText = "font-size:10px;color:var(--text-muted);margin-left:auto;";
+    taskNode.appendChild(state);
+    container.appendChild(taskNode);
+
+    const children = document.createElement("div");
+    children.className = "tree-children";
+    (task.modules || []).forEach((mod) => {
+      const node = createTreeNode(mod.name, "📄");
+      const tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = mod.type || "ProgMod";
+      node.appendChild(tag);
+      node.addEventListener("click", () => openModule(task.name, mod.name));
+      children.appendChild(node);
+    });
+    container.appendChild(children);
+  });
+}
+
+function createTreeNode(label, icon, bold = false) {
+  const div = document.createElement("div");
+  div.className = "tree-node";
+  div.innerHTML = `<span class="icon">${icon}</span><span class="label" ${bold ? 'style="font-weight:600"' : ""}>${escapeHtml(label)}</span>`;
+  return div;
+}
+
+async function openModule(task, module) {
+  const id = `${task}/${module}`;
+  if (openTabs.has(id)) {
+    activateTab(id);
+    return;
+  }
+
+  const res = await api.module(task, module);
+  if (!res.ok) {
+    alert(`Could not load module: ${res.data.error || `HTTP ${res.status}`}`);
+    return;
+  }
+
+  const content = res.text || "";
+  addTab(id, `${module}.mod`, content, task, module);
+}
+
+function addTab(id, label, content, task, module) {
+  $("editor-placeholder").style.display = "none";
+  openTabs.set(id, {
+    label,
+    content,
+    task,
+    module,
+    dirty: false,
+    saving: false,
+    conflict: false,
+    saveError: false,
+    loadWarning: false,
+    lastSyncedContent: content,
+    path: null,
+  });
+  renderTabs();
+  activateTab(id);
+  ensureEditor();
+}
+
+function activateTab(id) {
+  activeTab = id;
+  setEditorValue(getActiveContent());
+  updateSyncStatus();
+  renderTabs();
+}
+
+function closeTab(event, id) {
+  event.stopPropagation();
+  openTabs.delete(id);
+  if (activeTab === id) {
+    activeTab = openTabs.size > 0 ? Array.from(openTabs.keys())[0] : null;
+    setEditorValue(getActiveContent());
+  }
+  if (openTabs.size === 0) {
+    $("editor-placeholder").style.display = "flex";
+    setEditorValue("");
+  }
+  renderTabs();
+  updateSyncStatus();
+}
+
+function closeAllTabs() {
+  openTabs.clear();
+  activeTab = null;
+  $("editor-placeholder").style.display = "flex";
+  setEditorValue("");
+  renderTabs();
+  updateSyncStatus();
+}
+
+function getActiveContent() {
+  if (!activeTab || !openTabs.has(activeTab)) {
+    return "";
+  }
+  return openTabs.get(activeTab).content;
+}
+
+function setEditorValue(content) {
+  suppressEditorChange = true;
+  if (monacoEditor) {
+    monacoEditor.setValue(content);
+  }
+  if (fallbackEditor) {
+    fallbackEditor.value = content;
+  }
+  suppressEditorChange = false;
+}
+
+function ensureEditor() {
+  if (openTabs.size === 0) {
+    return;
+  }
+
+  $("editor-placeholder").style.display = "none";
+
+  if (monacoEditor) {
+    setEditorValue(getActiveContent());
+    monacoEditor.layout();
+    return;
+  }
+
+  if (monacoReady) {
+    if (fallbackEditor) {
+      fallbackEditor.remove();
+      fallbackEditor = null;
+    }
+
+    monacoEditor = monaco.editor.create($("editor-container"), {
+      value: getActiveContent(),
+      language: "rapid",
+      theme: "vs-dark",
+      automaticLayout: true,
+      minimap: { enabled: false },
+      fontSize: 13,
+    });
+    monacoEditor.onDidChangeModelContent(() => {
+      if (!suppressEditorChange) {
+        onEditorChanged(monacoEditor.getValue());
+      }
+    });
+    return;
+  }
+
+  if (monacoFailed && !fallbackEditor) {
+    fallbackEditor = document.createElement("textarea");
+    fallbackEditor.className = "editor-fallback";
+    fallbackEditor.setAttribute("spellcheck", "false");
+    fallbackEditor.addEventListener("input", () => {
+      if (!suppressEditorChange) {
+        onEditorChanged(fallbackEditor.value);
+      }
+    });
+    $("editor-container").appendChild(fallbackEditor);
+  }
+
+  setEditorValue(getActiveContent());
+}
+
+function renderTabs() {
+  const container = $("editor-tabs");
+  container.innerHTML = "";
+  openTabs.forEach((tab, id) => {
+    const el = document.createElement("div");
+    const states = [
+      id === activeTab ? "active" : "",
+      tab.dirty ? "dirty" : "",
+      tab.conflict ? "conflict" : "",
+      tab.saveError ? "save-error" : "",
+      tab.loadWarning ? "load-warning" : "",
+      tab.saving ? "saving" : "",
+    ].filter(Boolean).join(" ");
+    el.className = `editor-tab ${states}`.trim();
+    const marker = tab.conflict ? "!" : tab.saveError ? "x" : tab.loadWarning ? "^" : tab.saving ? "..." : tab.dirty ? "*" : "";
+    el.innerHTML = `${escapeHtml(tab.label)} <span class="sync-marker">${marker}</span><span class="close">×</span>`;
+    el.addEventListener("click", () => activateTab(id));
+    el.querySelector(".close").addEventListener("click", (e) => closeTab(e, id));
+    container.appendChild(el);
+  });
+  updatePushButton();
+}
+
+function onEditorChanged(content) {
+  if (!activeTab || !openTabs.has(activeTab)) {
+    return;
+  }
+
+  const tab = openTabs.get(activeTab);
+  tab.content = content;
+  tab.dirty = content !== tab.lastSyncedContent;
+  tab.saveError = false;
+  tab.loadWarning = false;
+
+  renderTabs();
+  updateSyncStatus();
+}
+
+async function saveTab(id, options = {}) {
+  const tab = openTabs.get(id);
+  if (!tab || !tab.dirty || (tab.conflict && !options.force)) {
+    return;
+  }
+
+  tab.saving = true;
+  renderTabs();
+  updateSyncStatus();
+
+  const contentAtSave = tab.content;
+  const res = await api.saveModule(tab.task, tab.module, contentAtSave);
+  tab.saving = false;
+
+  if (!res.ok) {
+    tab.saveError = true;
+    renderTabs();
+    setSyncStatus(`Save failed: ${res.data.error || `HTTP ${res.status}`}`);
+    return;
+  }
+
+  tab.lastSyncedContent = contentAtSave;
+  tab.dirty = tab.content !== tab.lastSyncedContent;
+  tab.conflict = false;
+  tab.saveError = false;
+  tab.loadWarning = res.data.loaded === false;
+  tab.path = res.data.path || tab.path;
+
+  renderTabs();
+  updateSyncStatus();
+}
+
+function startSyncLoop() {
+  stopSyncLoop();
+  syncPollTimer = setInterval(syncOpenTabsFromController, SYNC_POLL_MS);
+}
+
+function stopSyncLoop() {
+  if (syncPollTimer) {
+    clearInterval(syncPollTimer);
+    syncPollTimer = null;
+  }
+}
+
+async function syncOpenTabsFromController() {
+  if (syncTimer || openTabs.size === 0) {
+    return;
+  }
+
+  syncTimer = Promise.all(Array.from(openTabs.keys()).map(syncTabFromController))
+    .finally(() => {
+      syncTimer = null;
+      updateSyncStatus();
+    });
+}
+
+async function syncTabFromController(id) {
+  const tab = openTabs.get(id);
+  if (!tab || tab.saving) {
+    return;
+  }
+
+  const res = await api.module(tab.task, tab.module);
+  if (!res.ok) {
+    tab.conflict = true;
+    tab.saveError = false;
+    renderTabs();
+    setSyncStatus(`Pull failed: ${res.data.error || `HTTP ${res.status}`}`);
+    return;
+  }
+
+  const remoteContent = res.text || "";
+  if (remoteContent === tab.lastSyncedContent) {
+    return;
+  }
+
+  if (tab.dirty && remoteContent !== tab.content) {
+    tab.conflict = true;
+    tab.saveError = false;
+    renderTabs();
+    setSyncStatus(`Conflict: ${tab.label}; Cmd/Ctrl+S overwrites`);
+    return;
+  }
+
+  tab.content = remoteContent;
+  tab.lastSyncedContent = remoteContent;
+  tab.dirty = false;
+  tab.conflict = false;
+  tab.saveError = false;
+  tab.loadWarning = false;
+
+  if (id === activeTab) {
+    setEditorValue(remoteContent);
+  }
+
+  renderTabs();
+}
+
+function updateSyncStatus() {
+  const tabs = Array.from(openTabs.values());
+  if (tabs.some((tab) => tab.conflict)) {
+    setSyncStatus("Sync conflict");
+  } else if (tabs.some((tab) => tab.saveError)) {
+    setSyncStatus("Save failed");
+  } else if (tabs.some((tab) => tab.loadWarning)) {
+    setSyncStatus("File saved; module reload failed");
+  } else if (tabs.some((tab) => tab.saving)) {
+    setSyncStatus("Saving...");
+  } else if (tabs.some((tab) => tab.dirty)) {
+    setSyncStatus("Ready to push");
+  } else if (tabs.length > 0) {
+    setSyncStatus("Synced");
+  } else {
+    setSyncStatus("Sync idle");
+  }
+  updatePushButton();
+}
+
+function setSyncStatus(message) {
+  $("status-sync").textContent = message;
+}
+
+function updatePushButton() {
+  const button = $("btn-push-robot");
+  const tab = activeTab ? openTabs.get(activeTab) : null;
+  button.disabled = !tab || tab.saving;
+  button.textContent = tab?.saving ? "Pushing..." : "Push to Robot";
+}
+
+async function loadFiles(path) {
+  currentPath = path;
+  const res = await api.listFiles(path);
+  if (!res.ok) {
+    renderFileTree([]);
+    return;
+  }
+  renderFileTree(res.data.entries || []);
+}
+
+function renderFileTree(entries) {
+  const container = $("file-tree");
+  container.innerHTML = "";
+
+  if (entries.length === 0) {
+    container.innerHTML = `<div class="tree-node"><span class="label" style="color:var(--text-muted)">Empty</span></div>`;
+    return;
+  }
+
+  entries.forEach((entry) => {
+    const node = createTreeNode(entry.name, entry.is_dir ? "📁" : "📄");
+    container.appendChild(node);
+  });
+}
+
+init();

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ABB Robot RWS Studio</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div class="header-title">ABB ROBOT</div>
+      <div class="header-actions">
+        <button id="btn-refresh" class="icon-btn" title="Refresh">↻</button>
+        <button id="btn-disconnect" class="icon-btn" title="Disconnect">⏻</button>
+      </div>
+    </header>
+
+    <div class="connection-bar" id="connection-bar">
+      <div class="connection-fields">
+        <input type="text" id="robot-ip" placeholder="Robot IP" value="192.168.125.1">
+        <input type="text" id="username" placeholder="Username" value="Default User">
+        <input type="password" id="password" placeholder="Password" value="robotics">
+        <button id="btn-connect">Connect</button>
+      </div>
+      <div id="connect-status" class="status hidden"></div>
+    </div>
+
+    <div class="workspace">
+      <aside class="sidebar left">
+        <div class="panel">
+          <div class="panel-header">
+            <span>RAPID TASKS & MODULES</span>
+          </div>
+          <div class="tree" id="task-tree"></div>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <div class="editor-bar">
+          <div class="editor-tabs" id="editor-tabs"></div>
+          <div class="editor-actions">
+            <button id="btn-push-robot" class="tool-btn primary" disabled>Push to Robot</button>
+          </div>
+        </div>
+        <div class="editor-container" id="editor-container">
+          <div class="editor-placeholder" id="editor-placeholder">
+            <p>Connect to a robot and click a module to edit.</p>
+          </div>
+        </div>
+      </main>
+
+      <aside class="sidebar right">
+        <div class="panel">
+          <div class="panel-header">
+            <span>ROBOT</span>
+          </div>
+          <div class="robot-list" id="robot-list">
+            <div class="robot-item active">
+              <span class="status-dot online"></span>
+              <span class="robot-name" id="robot-name">IRC5 (disconnected)</span>
+              <span class="robot-state" id="robot-state">—</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <span>FILES ($HOME)</span>
+          </div>
+          <div class="tree file-tree" id="file-tree"></div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="status-bar">
+      <div class="status-item" id="status-robot">No robot</div>
+      <div class="status-item sync" id="status-sync">Sync idle</div>
+    </footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

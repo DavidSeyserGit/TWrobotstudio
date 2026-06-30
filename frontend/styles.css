@@ -165,61 +165,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   letter-spacing: 0.5px;
 }
 
-.panel-actions { display: flex; gap: 2px; }
-
-.tabs {
-  display: flex;
-  background: var(--bg-dark);
-  border-bottom: 1px solid var(--border);
-}
-
-.tab {
-  flex: 1;
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  padding: 8px;
-  font-size: 11px;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-}
-
-.tab.active {
-  color: var(--text);
-  border-bottom-color: var(--accent);
-  background: var(--panel-bg);
-}
-
-.badge {
-  background: var(--badge-bg);
-  color: var(--text-muted);
-  padding: 1px 5px;
-  border-radius: 8px;
-  font-size: 10px;
-  margin-left: 4px;
-}
-
-.status-banner {
-  background: var(--stopped);
-  color: #fff;
-  padding: 6px 12px;
-  font-weight: 700;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.status-banner.running { background: var(--running); }
-
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
-}
-
 .tool-btn {
   background: var(--bg-dark);
   border: 1px solid var(--border);
@@ -232,33 +177,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .tool-btn:hover { background: var(--panel-header-bg); }
 .tool-btn.primary { background: var(--accent); border-color: var(--accent); }
-.tool-btn.motors { background: #b5cea8; color: #1e1e1e; border-color: #b5cea8; }
-
-.speed-control {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.speed-control input {
-  width: 42px;
-  background: var(--bg-dark);
-  border: 1px solid var(--border);
-  color: var(--text);
-  padding: 4px;
-  border-radius: 3px;
-  font-size: 11px;
-  text-align: center;
-}
-
-.section-title {
-  padding: 8px 12px;
-  font-size: 11px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  font-weight: 600;
-}
 
 /* Tree */
 .tree {
@@ -284,6 +202,14 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 
 .tree-node .label { flex: 1; }
+.tree-node .label.strong { font-weight: 600; }
+.tree-node.empty { color: var(--text-muted); }
+
+.state-label {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 10px;
+}
 
 .tree-node .tag {
   font-size: 10px;
@@ -299,12 +225,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .main-content {
   flex: 1;
   background: var(--bg);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.main-content {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -341,6 +261,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.editor-tab .tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .editor-tab.active {
@@ -410,24 +336,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   line-height: 1.5;
 }
 
-.editor {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-.editor-content {
-  flex: 1;
-  margin: 0;
-  padding: 12px;
-  overflow: auto;
-  font-family: "SF Mono", Monaco, "Courier New", monospace;
-  font-size: 13px;
-  line-height: 1.5;
-  background: var(--bg);
-  color: var(--text);
-}
-
 /* Right sidebar specifics */
 .robot-list { padding: 0 8px; }
 
@@ -459,35 +367,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   color: var(--text-muted);
 }
 
-.add-robot-btn {
-  width: calc(100% - 16px);
-  margin: 8px;
-  background: transparent;
-  border: 1px dashed var(--border);
-  color: var(--text-muted);
-  padding: 6px;
-}
-
-.add-robot-btn:hover { background: rgba(255,255,255,0.05); }
-
-.joints-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding: 0 12px 12px;
-}
-
-.joint {
-  display: flex;
-  justify-content: space-between;
-  background: var(--bg-dark);
-  border: 1px solid var(--border);
-  padding: 6px 10px;
-  border-radius: 3px;
-  font-family: "SF Mono", Monaco, "Courier New", monospace;
-  font-size: 12px;
-}
-
 .file-tree .tree-node { padding: 4px; }
 
 /* Status bar */
@@ -511,11 +390,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .status-item.sync {
   margin-left: auto;
-}
-
-.status-item.errors {
-  margin-left: auto;
-  background: var(--accent);
 }
 
 .status-item:hover { background: rgba(255,255,255,0.1); }

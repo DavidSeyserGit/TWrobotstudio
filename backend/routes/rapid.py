@@ -1,8 +1,9 @@
 """RAPID task / module endpoints."""
 
 import urllib.parse
+from html.parser import HTMLParser
 
-from flask import Blueprint, request, jsonify, Response
+from flask import Blueprint, current_app, request, jsonify, Response
 
 from backend.rws_client import request as rws_request, RWSClientError
 
@@ -14,12 +15,55 @@ def _session_id():
 
 
 def _log(msg):
-    print(f"[RAPID] {msg}", flush=True)
+    current_app.logger.debug("[RAPID] %s", msg)
 
 
 def _extract_state(body):
     """Return the _state resources from a RWS JSON body."""
     return body.get("_embedded", {}).get("_state", body.get("_state", []))
+
+
+class _StatusParser(HTMLParser):
+    """Extract compact status information from RWS XHTML error responses."""
+
+    def __init__(self):
+        super().__init__()
+        self._current_class = None
+        self.code = None
+        self.message = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "span":
+            return
+        attrs_by_name = dict(attrs)
+        css_class = attrs_by_name.get("class")
+        if css_class in {"code", "msg"}:
+            self._current_class = css_class
+
+    def handle_endtag(self, tag):
+        if tag == "span":
+            self._current_class = None
+
+    def handle_data(self, data):
+        text = data.strip()
+        if not text:
+            return
+        if self._current_class == "code":
+            self.code = text
+        elif self._current_class == "msg":
+            self.message = text
+
+
+def _response_summary(resp, limit=300):
+    """Return a compact, useful summary for RWS responses."""
+    parser = _StatusParser()
+    parser.feed(resp.text)
+    return {
+        "status": resp.status_code,
+        "code": parser.code,
+        "message": parser.message,
+        "preview": resp.text[:limit],
+    }
 
 
 def _load_modules(task_name, session_id):
@@ -29,19 +73,13 @@ def _load_modules(task_name, session_id):
     # First, inspect task detail for a modules link relation.
     try:
         detail_resp = rws_request("GET", f"/rw/rapid/tasks/{encoded}?json=1", session_id)
-        _log(f"task detail /rw/rapid/tasks/{encoded}?json=1 -> {detail_resp.status_code}")
         if detail_resp.status_code < 400:
             body = detail_resp.json()
-            _log(f"task detail body keys: {list(body.keys())}")
-            _log(f"task detail _embedded keys: {list(body.get('_embedded', {}).keys())}")
-            _log(f"task detail _links keys: {list(body.get('_links', {}).keys())}")
 
             # Follow modules link if present.
             modules_link = body.get("_links", {}).get("modules", {}).get("href")
             if modules_link:
-                _log(f"following modules link: {modules_link}")
                 mod_resp = rws_request("GET", modules_link, session_id)
-                _log(f"modules link -> {mod_resp.status_code} preview={mod_resp.text[:300]!r}")
                 if mod_resp.status_code < 400:
                     return _extract_state(mod_resp.json())
 
@@ -63,7 +101,6 @@ def _load_modules(task_name, session_id):
     for path in paths:
         try:
             resp = rws_request("GET", path, session_id)
-            _log(f"modules {path} -> {resp.status_code} preview={resp.text[:300]!r}")
             if resp.status_code < 400:
                 try:
                     return _extract_state(resp.json())
@@ -150,7 +187,11 @@ def _request_mastership(session_id):
             session_id,
             data={"resource": "rapid"},
         )
-        _log(f"mastership request -> {resp.status_code} preview={resp.text[:200]!r}")
+        summary = _response_summary(resp)
+        _log(
+            "mastership request -> "
+            f"{summary['status']} code={summary['code']} msg={summary['message']!r}"
+        )
         return resp.status_code < 400
     except Exception as exc:
         _log(f"mastership request failed: {exc}")
@@ -166,7 +207,11 @@ def _release_mastership(session_id):
             session_id,
             data={"resource": "rapid"},
         )
-        _log(f"mastership release -> {resp.status_code} preview={resp.text[:200]!r}")
+        summary = _response_summary(resp)
+        _log(
+            "mastership release -> "
+            f"{summary['status']} code={summary['code']} msg={summary['message']!r}"
+        )
     except Exception as exc:
         _log(f"mastership release failed: {exc}")
 
@@ -175,63 +220,56 @@ def _reload_module_from_file(task, module, file_service_path, session_id):
     """Try known RWS action shapes for loading a saved module into RAPID memory."""
     encoded_task = urllib.parse.quote(task, safe="")
     controller_path = _controller_file_path(file_service_path)
+    module_file = controller_path.rsplit("/", 1)[-1]
     path_forms = [
         controller_path,
         f"/{controller_path}",
+        controller_path.replace("$HOME/", "HOME:"),
         controller_path.replace("$HOME", "HOME:"),
         controller_path.replace("$HOME", "/HOME"),
+        f"HOME:{module_file}",
     ]
     unique_path_forms = list(dict.fromkeys(path_forms))
 
-    endpoints = [
-        f"/rw/rapid/modules?task={encoded_task}&action=load",
-        f"/rw/rapid/modules?action=load&task={encoded_task}",
-        f"/rw/rapid/tasks/{encoded_task}/modules?action=load",
-        f"/rw/rapid/tasks/{encoded_task}?action=loadmod",
+    endpoint = f"/rw/rapid/tasks/{encoded_task}?action=loadmod"
+    field_sets = [
+        {"modulepath": file_path, "replace": "true"}
+        for file_path in unique_path_forms
     ]
-    field_sets = []
-    for file_path in unique_path_forms:
-        field_sets.extend([
-            {"modulepath": file_path, "replace": "true"},
-            {"file": file_path, "replace": "true"},
-            {"filepath": file_path, "replace": "true"},
-            {"path": file_path, "module": module, "replace": "true"},
-        ])
 
     attempts = []
     _request_mastership(session_id)
     try:
-        for endpoint in endpoints:
-            for fields in field_sets:
-                try:
-                    resp = rws_request(
-                        "POST",
-                        endpoint,
-                        session_id,
-                        data=fields,
-                    )
-                    attempt = {
-                        "endpoint": endpoint,
-                        "fields": fields,
-                        "status": resp.status_code,
-                        "preview": resp.text[:300],
-                    }
-                    attempts.append(attempt)
-                    _log(
-                        "module reload "
-                        f"{endpoint} fields={fields} -> "
-                        f"{resp.status_code} preview={resp.text[:200]!r}"
-                    )
-                    if resp.status_code < 400:
-                        return {"ok": True, "attempt": attempt, "attempts": attempts}
-                except Exception as exc:
-                    attempt = {"endpoint": endpoint, "fields": fields, "error": str(exc)}
-                    attempts.append(attempt)
-                    _log(f"module reload {endpoint} fields={fields} failed: {exc}")
+        for fields in field_sets:
+            try:
+                resp = rws_request("POST", endpoint, session_id, data=fields)
+                summary = _response_summary(resp)
+                attempt = {
+                    "endpoint": endpoint,
+                    "fields": fields,
+                    **summary,
+                }
+                attempts.append(attempt)
+                _log(
+                    "module reload "
+                    f"{endpoint} fields={fields} -> "
+                    f"{summary['status']} "
+                    f"code={summary['code']} msg={summary['message']!r}"
+                )
+                if resp.status_code < 400:
+                    return {"ok": True, "attempt": attempt, "attempts": attempts}
+            except Exception as exc:
+                attempt = {"endpoint": endpoint, "fields": fields, "error": str(exc)}
+                attempts.append(attempt)
+                _log(f"module reload {endpoint} fields={fields} failed: {exc}")
     finally:
         _release_mastership(session_id)
 
-    return {"ok": False, "attempts": attempts}
+    return {
+        "ok": False,
+        "error": attempts[-1] if attempts else None,
+        "attempts": attempts,
+    }
 
 
 @rapid_bp.route("/rapid/module", methods=["GET"])
@@ -287,7 +325,12 @@ def save_module_content():
                 data=content,
                 headers={"Content-Type": "text/plain; charset=utf-8"},
             )
-            _log(f"module save {path} -> {save_resp.status_code} preview={save_resp.text[:300]!r}")
+            save_summary = _response_summary(save_resp)
+            _log(
+                "module save "
+                f"{path} -> {save_summary['status']} "
+                f"code={save_summary['code']} msg={save_summary['message']!r}"
+            )
             if save_resp.status_code < 400:
                 reload_result = _reload_module_from_file(task, module, path, _session_id())
                 return jsonify({
@@ -298,8 +341,7 @@ def save_module_content():
                 })
 
             last_error = {
-                "status": save_resp.status_code,
-                "preview": save_resp.text[:500],
+                **save_summary,
                 "path": path,
             }
         except RWSClientError as exc:

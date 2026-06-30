@@ -3,7 +3,7 @@
  */
 
 import { api, clearSessionId } from "./api.js";
-import { $, escapeHtml } from "./ui.js";
+import { $ } from "./ui.js";
 
 let currentPath = "$HOME";
 let monacoEditor = null;
@@ -190,7 +190,7 @@ function renderTaskTree(tasks) {
   container.innerHTML = "";
 
   if (tasks.length === 0) {
-    container.innerHTML = `<div class="tree-node"><span class="label" style="color:var(--text-muted)">No tasks loaded</span></div>`;
+    container.appendChild(createEmptyTreeNode("No tasks loaded"));
     return;
   }
 
@@ -199,7 +199,6 @@ function renderTaskTree(tasks) {
     const state = document.createElement("span");
     state.className = "state-label";
     state.textContent = task.state || "";
-    state.style.cssText = "font-size:10px;color:var(--text-muted);margin-left:auto;";
     taskNode.appendChild(state);
     container.appendChild(taskNode);
 
@@ -221,8 +220,24 @@ function renderTaskTree(tasks) {
 function createTreeNode(label, icon, bold = false) {
   const div = document.createElement("div");
   div.className = "tree-node";
-  div.innerHTML = `<span class="icon">${icon}</span><span class="label" ${bold ? 'style="font-weight:600"' : ""}>${escapeHtml(label)}</span>`;
+
+  const iconEl = document.createElement("span");
+  iconEl.className = "icon";
+  iconEl.textContent = icon;
+  div.appendChild(iconEl);
+
+  const labelEl = document.createElement("span");
+  labelEl.className = bold ? "label strong" : "label";
+  labelEl.textContent = label;
+  div.appendChild(labelEl);
+
   return div;
+}
+
+function createEmptyTreeNode(label) {
+  const node = createTreeNode(label, "");
+  node.classList.add("empty");
+  return node;
 }
 
 async function openModule(task, module) {
@@ -254,6 +269,7 @@ function addTab(id, label, content, task, module) {
     conflict: false,
     saveError: false,
     loadWarning: false,
+    loadMessage: null,
     lastSyncedContent: content,
     path: null,
   });
@@ -376,9 +392,22 @@ function renderTabs() {
     ].filter(Boolean).join(" ");
     el.className = `editor-tab ${states}`.trim();
     const marker = tab.conflict ? "!" : tab.saveError ? "x" : tab.loadWarning ? "^" : tab.saving ? "..." : tab.dirty ? "*" : "";
-    el.innerHTML = `${escapeHtml(tab.label)} <span class="sync-marker">${marker}</span><span class="close">×</span>`;
+
+    const label = document.createElement("span");
+    label.className = "tab-label";
+    label.textContent = tab.label;
+
+    const markerEl = document.createElement("span");
+    markerEl.className = "sync-marker";
+    markerEl.textContent = marker;
+
+    const close = document.createElement("span");
+    close.className = "close";
+    close.textContent = "×";
+
+    el.append(label, markerEl, close);
     el.addEventListener("click", () => activateTab(id));
-    el.querySelector(".close").addEventListener("click", (e) => closeTab(e, id));
+    close.addEventListener("click", (e) => closeTab(e, id));
     container.appendChild(el);
   });
   updatePushButton();
@@ -394,6 +423,7 @@ function onEditorChanged(content) {
   tab.dirty = content !== tab.lastSyncedContent;
   tab.saveError = false;
   tab.loadWarning = false;
+  tab.loadMessage = null;
 
   renderTabs();
   updateSyncStatus();
@@ -425,6 +455,7 @@ async function saveTab(id, options = {}) {
   tab.conflict = false;
   tab.saveError = false;
   tab.loadWarning = res.data.loaded === false;
+  tab.loadMessage = res.data.reload?.error?.message || null;
   tab.path = res.data.path || tab.path;
 
   renderTabs();
@@ -489,6 +520,7 @@ async function syncTabFromController(id) {
   tab.conflict = false;
   tab.saveError = false;
   tab.loadWarning = false;
+  tab.loadMessage = null;
 
   if (id === activeTab) {
     setEditorValue(remoteContent);
@@ -504,7 +536,8 @@ function updateSyncStatus() {
   } else if (tabs.some((tab) => tab.saveError)) {
     setSyncStatus("Save failed");
   } else if (tabs.some((tab) => tab.loadWarning)) {
-    setSyncStatus("File saved; module reload failed");
+    const tab = tabs.find((candidate) => candidate.loadWarning);
+    setSyncStatus(tab.loadMessage || "File saved; module reload failed");
   } else if (tabs.some((tab) => tab.saving)) {
     setSyncStatus("Saving...");
   } else if (tabs.some((tab) => tab.dirty)) {
@@ -543,7 +576,7 @@ function renderFileTree(entries) {
   container.innerHTML = "";
 
   if (entries.length === 0) {
-    container.innerHTML = `<div class="tree-node"><span class="label" style="color:var(--text-muted)">Empty</span></div>`;
+    container.appendChild(createEmptyTreeNode("Empty"));
     return;
   }
 

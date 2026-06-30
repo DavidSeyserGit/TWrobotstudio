@@ -2,7 +2,7 @@
 
 import urllib.parse
 
-from flask import Blueprint, request, jsonify, Response
+from flask import Blueprint, current_app, request, jsonify, Response
 
 from backend.parsers import DirectoryListingParser, parse_json_listing
 from backend.rws_client import request as rws_request, RWSClientError
@@ -15,7 +15,7 @@ def _session_id():
 
 
 def _log(msg):
-    print(f"[RWS] {msg}", flush=True)
+    current_app.logger.debug("[RWS] %s", msg)
 
 
 @files_bp.route("/files", methods=["GET"])

@@ -9,7 +9,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from flask import Flask, send_from_directory
+from flask import Flask, request, send_from_directory
 
 from backend.config import Config
 from backend.routes import auth_bp, system_bp, files_bp, rapid_bp, drafts_bp
@@ -23,6 +23,12 @@ def create_app():
     app.register_blueprint(files_bp)
     app.register_blueprint(rapid_bp)
     app.register_blueprint(drafts_bp)
+
+    @app.after_request
+    def disable_static_cache(response):
+        if not request.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @app.route("/")
     def index():

@@ -40,7 +40,17 @@ frontend/
   js/
     api.js      All fetch calls to /api/*
     ui.js       Tiny DOM helpers ($, show, hide, escapeHtml)
+    localFiles.js  Open/save RAPID files on this computer (offline work)
     app.js      Main application logic and event handlers
+    sim/        Offline 3D simulator (no backend calls)
+      math.js         Vector / quaternion / pose helpers (ABB conventions, mm)
+      kinematics.js   IRB 2400-16 forward/inverse kinematics + confdata
+      rapidParser.js  Tolerant RAPID tokenizer/parser
+      rapidInterp.js  RAPID interpreter -> motion instructions
+      planner.js      MoveJ/L/C/AbsJ -> timed joint samples + issues
+      stock.js        2.5D/6-axis heightfield stock removal + collision check
+      viewer.js       three.js scene (loaded on demand from CDN)
+      panel.js        Simulation panel: playback, readouts, issue list
 ```
 
 Guidelines when adding frontend code:
@@ -50,6 +60,8 @@ Guidelines when adding frontend code:
 - **Application logic** lives in `js/app.js`.
 - Use ES modules (`type="module"`) and explicit imports.
 - Keep the UI simple and framework-free (vanilla JS + CSS).
+- Simulator code lives in `js/sim/`. Only `viewer.js` may import three.js, so the
+  other sim modules stay testable in Node: `node --test tests/sim/`.
 
 ## Authentication
 

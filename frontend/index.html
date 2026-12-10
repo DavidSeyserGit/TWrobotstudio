@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ABB Robot RWS Studio</title>
   <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="app">
@@ -37,6 +45,8 @@
         <div class="editor-bar">
           <div class="editor-tabs" id="editor-tabs"></div>
           <div class="editor-actions">
+            <button id="btn-open-local" class="tool-btn" title="Open .mod/.sys files from this computer (no robot needed). You can also drop files here.">Open File</button>
+            <button id="btn-simulate" class="tool-btn" title="Offline 3D preview of the program (IRB 2400-16)">Simulate</button>
             <button id="btn-pull-robot" class="tool-btn" disabled>Pull</button>
             <button id="btn-load-draft" class="tool-btn" disabled>Load Draft</button>
             <button id="btn-diff-draft" class="tool-btn" disabled>Diff</button>
@@ -46,11 +56,154 @@
         </div>
         <div class="editor-container" id="editor-container">
           <div class="editor-placeholder" id="editor-placeholder">
-            <p>Connect to a robot and click a module to edit.</p>
+            <p>Connect to a robot and click a module, or <strong>Open File</strong> / drop a .mod file here to work offline.</p>
           </div>
         </div>
       </main>
 
+      <section class="sim-panel hidden" id="sim-panel" aria-label="Offline simulation">
+        <div class="sim-toolbar">
+          <button id="sim-close" class="tool-btn" title="Back to the editor (Esc)">← Editor</button>
+          <span class="sim-title">Simulation <span class="muted">· IRB 2400-16</span></span>
+          <label class="sim-field">PROC <select id="sim-proc"></select></label>
+          <span class="sim-sep"></span>
+          <button id="sim-step-back" class="tool-btn icon" title="Previous instruction (←)">⏮</button>
+          <button id="sim-play" class="tool-btn icon primary" title="Play / pause (Space)">▶</button>
+          <button id="sim-step" class="tool-btn icon" title="Next instruction (→)">⏭</button>
+          <input type="range" id="sim-scrub" min="0" max="10000" value="0" aria-label="Timeline">
+          <span class="sim-time" id="sim-time">0.00 / 0.00 s</span>
+          <select id="sim-speed" title="Playback speed">
+            <option value="0.25">0.25×</option>
+            <option value="1" selected>1×</option>
+            <option value="4">4×</option>
+            <option value="16">16×</option>
+            <option value="64">64×</option>
+            <option value="256">256×</option>
+            <option value="1024">1024×</option>
+          </select>
+        </div>
+        <div class="sim-toolbar secondary">
+          <span class="sim-field">View</span>
+          <div class="seg-group">
+            <button class="tool-btn" data-view="iso" title="Isometric (1)">Iso</button>
+            <button class="tool-btn" data-view="top" title="Top (2)">Top</button>
+            <button class="tool-btn" data-view="front" title="Front (3)">Front</button>
+            <button class="tool-btn" data-view="side" title="Side (4)">Side</button>
+          </div>
+          <button id="sim-fit" class="tool-btn" title="Fit robot and path (F)">Fit</button>
+          <span class="sim-sep"></span>
+          <label class="sim-check"><input type="checkbox" id="sim-show-robot" checked> Robot</label>
+          <label class="sim-check"><input type="checkbox" id="sim-show-targets" checked> Targets</label>
+          <label class="sim-check"><input type="checkbox" id="sim-show-labels" checked> Labels</label>
+          <label class="sim-check"><input type="checkbox" id="sim-show-path" checked> Path</label>
+          <label class="sim-check"><input type="checkbox" id="sim-show-stock" checked> Stock</label>
+          <button id="sim-stock-btn" class="tool-btn" title="Configure EPS stock block, cutter and cutaway">Cut setup ▾</button>
+          <label class="sim-check" title="Show executed TCP trace"><input type="checkbox" id="sim-show-trace" checked> Trace</label>
+          <input type="color" id="sim-trace-color" class="sim-color-input" value="#00c853" title="Colour of the executed TCP trace" aria-label="Trace colour">
+          <span class="sim-sep"></span>
+          <label class="sim-field" title="Joint angles (deg) the robot starts from">Start <input type="text" id="sim-start" spellcheck="false"></label>
+          <button id="sim-reload-file" class="tool-btn hidden" title="Reload local file from disk">Reload file</button>
+          <button id="sim-rerun" class="tool-btn" title="Re-run simulation">Re-run</button>
+          <button id="sim-fullscreen" class="tool-btn" title="Full screen">⛶ Full screen</button>
+        </div>
+        <div class="sim-body">
+          <div class="sim-viewport" id="sim-viewport">
+            <div class="sim-empty hidden" id="sim-empty">Open a module (or a local file) to simulate it.</div>
+            <div class="sim-popover hidden" id="sim-stock-popover" role="dialog" aria-label="Stock and cutter setup">
+              <div class="sim-pop-head">
+                <strong>Stock &amp; Cutter</strong>
+                <div class="sim-pop-head-actions">
+                  <button type="button" id="sim-stock-auto" class="tool-btn">Auto-detect</button>
+                  <button type="button" id="sim-stock-close" class="tool-btn" title="Close">×</button>
+                </div>
+              </div>
+              <div class="sim-pop-section">Stock block (mm)</div>
+              <div class="sim-pop-row">
+                <label>WObj <select id="sim-stock-wobj"></select></label>
+                <label>Align
+                  <select id="sim-stock-align">
+                    <option value="bottom-corner">Bottom corner</option>
+                    <option value="top-corner">Top corner</option>
+                    <option value="top-center">Top center</option>
+                    <option value="bottom-center">Bottom center</option>
+                  </select>
+                </label>
+              </div>
+              <div class="sim-pop-xyz">
+                <label>X <input type="number" id="sim-stock-sx" min="10" step="10"></label>
+                <label>Y <input type="number" id="sim-stock-sy" min="10" step="10"></label>
+                <label>Z <input type="number" id="sim-stock-sz" min="5" step="5"></label>
+              </div>
+              <div class="sim-pop-xyz">
+                <label>Off X <input type="number" id="sim-stock-ox" step="5"></label>
+                <label>Off Y <input type="number" id="sim-stock-oy" step="5"></label>
+                <label>Off Z <input type="number" id="sim-stock-oz" step="5"></label>
+              </div>
+              <div class="sim-pop-section">Cutter &amp; Spindle (mm)</div>
+              <div class="sim-pop-row">
+                <label>Type
+                  <select id="sim-cutter-type">
+                    <option value="flat">Flat end mill</option>
+                    <option value="ball">Ball-nose</option>
+                  </select>
+                </label>
+                <label>Cutter Ø <input type="number" id="sim-cutter-dia" min="1" step="0.5"></label>
+              </div>
+              <div class="sim-pop-row">
+                <label>Stick-out <input type="number" id="sim-cutter-flute" min="5" step="1"></label>
+                <label>Spindle Ø <input type="number" id="sim-spindle-dia" min="0" step="2"></label>
+              </div>
+              <label>Cutter axis
+                <select id="sim-cutter-axis">
+                  <option value="+Z" selected>+Z (default)</option>
+                  <option value="+X">+X</option>
+                  <option value="-X">-X</option>
+                  <option value="+Y">+Y</option>
+                  <option value="-Y">-Y</option>
+                  <option value="-Z">-Z</option>
+                </select>
+              </label>
+              <div class="sim-pop-section">Display &amp; Cutaway</div>
+              <label>Quality
+                <select id="sim-stock-res">
+                  <option value="240">Fast (240)</option>
+                  <option value="360" selected>Balanced (360)</option>
+                  <option value="500">Fine (500)</option>
+                  <option value="700">Ultra (700)</option>
+                </select>
+              </label>
+              <div class="sim-pop-row">
+                <label class="sim-check"><input type="checkbox" id="sim-stock-contours" checked> Contours</label>
+                <label class="sim-check"><input type="checkbox" id="sim-stock-xray"> Translucent</label>
+              </div>
+              <div class="sim-pop-cutaway">
+                <span>Cutaway <b id="sim-stock-section-val">100%</b></span>
+                <input type="range" id="sim-stock-section" min="5" max="100" value="100" aria-label="Cutaway section">
+                <button type="button" id="sim-stock-half" class="tool-btn">50%</button>
+                <button type="button" id="sim-stock-full" class="tool-btn">Full</button>
+              </div>
+              <div class="sim-pop-actions">
+                <button type="button" id="sim-stock-reset" class="tool-btn">Reset (0%)</button>
+                <button type="button" id="sim-stock-end" class="tool-btn primary">Cut to end (100%)</button>
+              </div>
+            </div>
+            <div class="sim-legend">
+              <span><i style="background:#e37400"></i>MoveJ</span>
+              <span><i style="background:#1a73e8"></i>MoveL</span>
+              <span><i style="background:#9334e6"></i>MoveC</span>
+              <span><i style="background:#d93025"></i>Error</span>
+              <span><i id="sim-legend-trace" style="background:#00c853;height:4px"></i>TCP trace</span>
+              <span class="muted">drag: orbit · right-drag: pan · wheel: zoom</span>
+            </div>
+          </div>
+          <div class="sim-side">
+            <div class="sim-readout" id="sim-readout"></div>
+            <pre class="sim-code" id="sim-code"></pre>
+            <div class="sim-summary" id="sim-summary"></div>
+            <div class="sim-issues" id="sim-issues"></div>
+          </div>
+        </div>
+      </section>
       <aside class="sidebar right">
         <div class="panel">
           <div class="panel-header">

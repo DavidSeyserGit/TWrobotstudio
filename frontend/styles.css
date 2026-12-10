@@ -473,3 +473,412 @@ button:disabled {
 }
 
 .status-item:hover { background: var(--surface-container); }
+
+/* ---- Offline simulation panel ------------------------------------------ */
+
+.tool-btn.active {
+  background: var(--primary-container);
+  border-color: var(--primary);
+}
+
+.sim-panel {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+/* Simulation view takes over the whole workspace. */
+.app.sim-view .sidebar,
+.app.sim-view .main-content { display: none; }
+
+.sim-panel:fullscreen { border-radius: 0; border: 0; }
+
+.sim-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--outline);
+  flex-wrap: wrap;
+}
+
+.sim-title { font-weight: 600; margin-right: 4px; white-space: nowrap; }
+.sim-toolbar.secondary { padding-top: 4px; padding-bottom: 6px; background: var(--surface-container); }
+.sim-sep { width: 1px; height: 22px; background: var(--outline); margin: 0 2px; }
+.sim-check { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text); cursor: pointer; }
+.sim-check input { accent-color: var(--primary); }
+.seg-group { display: flex; }
+.seg-group .tool-btn { border-radius: 0; margin-left: -1px; }
+.seg-group .tool-btn:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
+.seg-group .tool-btn:last-child { border-radius: 0 8px 8px 0; }
+.sim-toolbar .tool-btn.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+
+.sim-code {
+  margin: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--outline);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow: hidden;
+  background: var(--surface-container);
+  min-height: 24px;
+}
+
+.sim-code .ln { display: inline-block; width: 38px; padding-right: 8px; text-align: right; color: var(--text-muted); user-select: none; }
+.sim-code .row { display: block; white-space: pre; padding-right: 8px; }
+.sim-code .row.cur { background: var(--primary-container); font-weight: 600; }
+
+.sim-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.sim-toolbar select,
+.sim-toolbar input[type="text"] {
+  height: 30px;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.sim-toolbar input[type="text"] { width: 150px; font-family: var(--mono); }
+.sim-toolbar input.invalid { border-color: var(--danger); }
+.sim-toolbar .tool-btn.icon { width: 32px; padding: 0; }
+.sim-toolbar input[type="range"] { flex: 1; min-width: 120px; accent-color: var(--primary); }
+
+.sim-time {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  min-width: 110px;
+  text-align: right;
+}
+
+.sim-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.sim-viewport {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.sim-viewport canvas { display: block; }
+
+.sim-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sim-label {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  border: 1px solid var(--outline);
+  transform: translateY(-14px);
+  white-space: nowrap;
+}
+
+.sim-label.bad { color: var(--danger); border-color: var(--danger); }
+.sim-label.cir { color: #9334e6; }
+.sim-label.wobj { font-weight: 600; cursor: default; }
+
+.sim-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  z-index: 2;
+  background: var(--surface);
+}
+
+.sim-legend {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  display: flex;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.sim-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 4px;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+
+.sim-side {
+  width: 380px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--outline);
+  min-height: 0;
+}
+
+.sim-readout {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--outline);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.sim-instr { font-family: var(--mono); font-weight: 600; }
+.sim-joints { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px 8px; font-family: var(--mono); }
+.sim-j b { font-weight: 600; }
+.sim-j.near b { color: var(--warning); }
+.sim-tcp { font-family: var(--mono); }
+.sim-event { color: var(--text-muted); font-family: var(--mono); }
+.muted { color: var(--text-muted); font-weight: 400; }
+
+.sim-summary {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--outline);
+}
+
+.sim-issues { flex: 1; overflow: auto; }
+
+.sim-issue {
+  display: grid;
+  grid-template-columns: 16px auto 1fr;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--surface-container);
+}
+
+.sim-issue[data-line] { cursor: pointer; }
+.sim-issue[data-line]:hover { background: var(--surface-container); }
+.sim-issue-icon { font-weight: 700; text-align: center; }
+.sim-issue-loc { font-family: var(--mono); color: var(--text-muted); white-space: nowrap; }
+.sim-issue.sev-ok { display: block; color: var(--success); }
+.sev-error, .sev-error .sim-issue-icon { color: var(--danger); }
+.sev-warning, .sev-warning .sim-issue-icon { color: var(--warning); }
+.sim-issue.sev-error .sim-issue-msg, .sim-issue.sev-warning .sim-issue-msg { color: var(--text); }
+.sev-info .sim-issue-icon { color: var(--primary); }
+
+.sim-current-line { background: rgba(26, 115, 232, 0.16); }
+:root[data-theme="dark"] .sim-current-line { background: rgba(138, 180, 248, 0.2); }
+.sim-current-glyph::before { content: "▶"; color: var(--primary); font-size: 10px; padding-left: 4px; }
+
+@media (max-width: 900px) {
+  .sim-body { flex-direction: column; }
+  .sim-side { width: auto; height: 40%; border-left: 0; border-top: 1px solid var(--outline); }
+}
+
+/* ---- Local files --------------------------------------------------------- */
+
+.editor-tab.local .tab-label::before {
+  content: "LOCAL";
+  margin-right: 6px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--success);
+  background: var(--success-container);
+}
+
+.main-content.drop-active {
+  outline: 2px dashed var(--primary);
+  outline-offset: -4px;
+}
+
+.sim-check input[type="color"],
+.sim-color-input {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+/* ---- Stock / Cut setup popover & readout badges -------------------------- */
+
+.sim-popover {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 5;
+  width: 300px;
+  max-height: calc(100% - 48px);
+  overflow: auto;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.sim-popover.hidden { display: none; }
+
+.sim-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sim-pop-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sim-pop-section {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  border-top: 1px solid var(--outline);
+  padding-top: 6px;
+}
+
+.sim-pop-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  align-items: center;
+}
+
+.sim-pop-xyz {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.sim-popover label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text-muted);
+  min-width: 0;
+}
+
+.sim-popover label.sim-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+  font-size: 12px;
+  padding-top: 2px;
+}
+
+.sim-popover select,
+.sim-popover input[type="number"] {
+  width: 100%;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  background: var(--surface-container);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.sim-popover select { font-family: inherit; }
+
+.sim-pop-cutaway {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.sim-pop-cutaway input[type="range"] {
+  flex: 1;
+  min-width: 60px;
+  accent-color: var(--primary);
+}
+
+.sim-pop-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 1px solid var(--outline);
+  padding-top: 8px;
+}
+
+.sim-popover .tool-btn {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.sim-stock-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-family: var(--mono);
+}
+
+.sim-badge {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sim-badge-warn {
+  color: var(--warning);
+  background: rgba(234, 134, 0, 0.14);
+  border-color: var(--warning);
+}
+
+.sim-badge-err {
+  color: var(--danger);
+  background: rgba(217, 48, 37, 0.14);
+  border-color: var(--danger);
+}

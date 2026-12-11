@@ -85,11 +85,12 @@ export const api = {
   login: (username, password) => request("POST", "/api/login", { username, password }),
   logout: () => request("POST", "/api/logout", {}),
   tasks: () => request("GET", "/api/rapid/tasks"),
+  robotState: (task = "T_ROB1") => request("GET", `/api/robot/state?task=${encodeURIComponent(task)}`),
   module: (task, module) => requestText("GET", `/api/rapid/module?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`),
+  sendModule: (task, module, content, ppMain = true) => sendText("POST", `/api/rapid/push?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}&pp=${ppMain ? "main" : "keep"}`, content),
   saveModule: (task, module, content) => sendText("PUT", `/api/rapid/module?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`, content),
   listDrafts: () => request("GET", "/api/drafts"),
   draft: (task, module) => requestText("GET", `/api/draft?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`),
   draftDiff: (task, module) => requestText("GET", `/api/draft/diff?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`),
-  listFiles: (path) => request("GET", `/api/files?path=${encodeURIComponent(path)}`),
   getFile: (path) => request("GET", `/api/file?path=${encodeURIComponent(path)}`),
 };

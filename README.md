@@ -12,15 +12,21 @@ backend/            Python Flask proxy
   rws_client.py     Low-level RWS HTTP client
   auth_service.py   Authentication logic
   parsers.py        Response parsers
-  routes/           API blueprints (auth, system, files)
+  routes/           API blueprints (auth, system, rapid, files, drafts)
 
-frontend/           Browser UI
+frontend/           Browser UI + offline 3D IRB 2400-16 simulator
   index.html
   styles.css
   js/
     api.js          API client
     ui.js           DOM helpers
     app.js          Application logic
+    sim/            Offline 3D kinematics & stock-removal simulator
+
+robot_mcp/          Official-SDK MCP server (stdio & streamable-http)
+  server.py         FastMCP tools, resources & prompts
+  sim_runner.mjs    Headless Node runner for offline simulation
+  README.md         MCP client setup and tool reference
 
 AGENTS.md           Architecture and coding guidelines for agents
 ```

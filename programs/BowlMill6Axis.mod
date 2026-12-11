@@ -1,4 +1,4 @@
-MODULE BowlMill6Axis
+MODULE MainModule
 
   ! ---- EPS block (mm) ----------------------------------------------------
   ! wEPS: origin at a corner of the block, X and Y along the block edges
@@ -11,8 +11,8 @@ MODULE BowlMill6Axis
   CONST num nMinWall := 10;         ! minimum material left beside the bowl
 
   ! ---- Bowl geometry (mm) ------------------------------------------------
-  CONST num nBowlR := 100;          ! radius at the rim (200 mm diameter)
-  CONST num nBowlDepth := 50;       ! depth in the centre
+  CONST num nBowlR := 50;           ! radius at the rim (100 mm diameter)
+  CONST num nBowlDepth := 20;       ! depth in the centre
 
   ! ---- Cutter and spindle ------------------------------------------------
   CONST num nToolR := 6;            ! flat end mill radius (12 mm cutter)
@@ -31,25 +31,33 @@ MODULE BowlMill6Axis
   CONST num nArcsHalf := 12;        ! MoveC arcs per 180-deg half pass
   CONST num nSafeZ := 80;           ! clearance above stock top face
   PERS num nAirCut := 0;            ! > 0 lifts the whole job for dry runs
+  ! Half-pass correction (mm) for a TCP that is slightly off the spindle axis.
+  ! The two tilted halves are mirrored, so such an error makes one half
+  ! bigger and the other smaller (a step where they meet). If the FIRST
+  ! half is bigger, make this negative: nHalfCorr := -(step / 2).
+  PERS num nHalfCorr := 0;
 
   ! ---- Feeds (mm/s) - EPS foam speeds ------------------------------------
-  CONST speeddata vRough := [80,200,5000,1000];
-  CONST speeddata vSemi := [100,200,5000,1000];
-  CONST speeddata vFinish := [120,200,5000,1000];
+  CONST speeddata vRough := [80,50,5000,1000];
+  CONST speeddata vSemi := [100,50,5000,1000];
+  CONST speeddata vFinish := [120,50,5000,1000];
   CONST speeddata vPlunge := [20,200,5000,1000];
-  CONST speeddata vTravel := [250,500,5000,1000];
+  CONST speeddata vTravel := [100,100,5000,1000];
 
   ! ---- Tool and work object ----------------------------------------------
 
-  PERS tooldata tSpindle := [TRUE,[[158,0,122],[0.707107,0,0.707107,0]],[8,[60,0,115],[1,0,0,0],0,0,0]];
-  ! Your work object at the block corner. REPLACE with your taught values.
-  TASK PERS wobjdata wEPS := [FALSE,TRUE,"",[[650,-250,700],[1,0,0,0]],[[0,0,0],[1,0,0,0]]];
+  ! tSpindle (calibrated tool) and wEPS (taught work object at the block
+  ! corner) live in the module CalibData, so loading a new version of this
+  ! module never overwrites your calibration.
   ! Bowl frame: centre of the block's top face, calculated in SetupBowl.
   PERS wobjdata wBowl := [FALSE,TRUE,"",[[0,0,0],[1,0,0,0]],[[0,0,0],[1,0,0,0]]];
 
-  CONST jointtarget jHome := [[0,0,10,0,-45,0],[9E9,9E9,9E9,9E9,9E9,9E9]];
+  CONST jointtarget jHome := [[90,0,10,0,-45,0],[9E9,9E9,9E9,9E9,9E9,9E9]];
   ! Cutter vertical down, flange horizontal facing straight back toward the robot (-X)
   CONST robtarget pDown := [[0,0,0],[0,0,1,0],[0,0,0,0],[9E9,9E9,9E9,9E9,9E9,9E9]];
+  ! Joint values at the hover point above the bowl, stored once in main.
+  ! Going back there with MoveAbsJ keeps the wrist on the same side every time.
+  VAR jointtarget jHover;
 
   PROC main()
     IF NOT SetupBowl() EXIT;
@@ -58,6 +66,7 @@ MODULE BowlMill6Axis
     SingArea\Wrist;
     MoveAbsJ jHome, vTravel, fine, tool0;
     MoveJ PtV(0, 0, nSafeZ), vTravel, fine, tSpindle\WObj:=wBowl;
+    jHover := CJointT();
     SpindleOn;
     Rough;
     SurfacePass nAllow / 2, nSemiStep, vSemi;
@@ -68,6 +77,9 @@ MODULE BowlMill6Axis
   ENDPROC
 
   FUNC bool SetupBowl()
+    VAR pose pWobj;
+    VAR pos pUp;
+    VAR pos pCenter;
     VAR num nTop;
     IF 2 * nBowlR + 2 * nMinWall > nBlockX OR 2 * nBowlR + 2 * nMinWall > nBlockY THEN
       TPWrite "Bowl does not fit the block (X/Y). Check nBlockX/Y, nBowlR.";
@@ -77,10 +89,16 @@ MODULE BowlMill6Axis
       TPWrite "Bowl is too deep for the block. Check nBlockZ, nBowlDepth.";
       RETURN FALSE;
     ENDIF
+    ! wEPS only tells us WHERE the block is. The bowl frame is always built
+    ! level (Z up) and facing away from the robot, so it does not matter
+    ! whether wEPS was taught with Z up or Z down.
+    pWobj := PoseMult(wEPS.uframe, wEPS.oframe);
+    pUp := PoseVect([[0, 0, 0], pWobj.rot], [0, 0, 1]);
     nTop := nBlockZ;
+    IF pUp.z < 0 nTop := -nBlockZ;   ! wEPS Z points down: "up" is -Z
     IF bCornerOnTop nTop := 0;
-    wBowl := wEPS;
-    wBowl.oframe := PoseMult(wEPS.oframe, [[nBlockX / 2, nBlockY / 2, nTop], [1, 0, 0, 0]]);
+    pCenter := PoseVect(pWobj, [nBlockX / 2, nBlockY / 2, nTop]);
+    wBowl := [FALSE, TRUE, "", [pCenter, OrientZYX(ATan2(pCenter.y, pCenter.x), 0, 0)], [[0, 0, 0], [1, 0, 0, 0]]];
     RETURN TRUE;
   ENDFUNC
 
@@ -160,8 +178,14 @@ MODULE BowlMill6Axis
     VAR bool bFirst := TRUE;
     VAR bool bFwd := TRUE;
 
-    ! Neutral hover above the bowl keeps both halves in the J5 < 0 branch.
-    MoveJ PtV(0, 0, nSafeZ), vTravel, fine, tSpindle\WObj:=wBowl;
+    ! Back to the stored hover joints (not MoveJ: with ConfJ\Off the robot
+    ! could pick another wrist setup and run axis 4 out of range).
+    IF jHover.robax.rax_5 = 0 THEN
+      ! Not stored yet (started without main): store it now.
+      MoveJ PtV(0, 0, nSafeZ), vTravel, fine, tSpindle\WObj:=wBowl;
+      jHover := CJointT();
+    ENDIF
+    MoveAbsJ jHover, vTravel, fine, tSpindle\WObj:=wBowl;
 
     t := 90;
     WHILE t > 0 DO
@@ -206,13 +230,13 @@ MODULE BowlMill6Axis
       ENDIF
 
       IF bFirst THEN
-        MoveJ PtH(nOr, nSafeZ, nPsiStart, nPhi, nSide), vTravel, fine, tSpindle\WObj:=wBowl;
+        MoveL PtH(nOr, nSafeZ, nPsiStart, nPhi, nSide), vTravel, fine, tSpindle\WObj:=wBowl;
         MoveL PtH(nOr, nOz + 5, nPsiStart, nPhi, nSide), vTravel, z5, tSpindle\WObj:=wBowl;
         MoveL PtH(nOr, nOz, nPsiStart, nPhi, nSide), vPlunge, z1, tSpindle\WObj:=wBowl;
         bFirst := FALSE;
       ENDIF
 
-      IF Abs(nOr) > 1 THEN
+      IF Abs(nOr + nSide * nHalfCorr) > 1 THEN
         HalfArc nOr, nOz, nPsiStart, nPsiEnd, nPhi, nSide, vCut;
         bFwd := NOT bFwd;
       ELSE
@@ -272,8 +296,10 @@ MODULE BowlMill6Axis
   !   nSide < 0 (Y- half): OrientZYX(nPsi - 90, 0, 180 + nPhi)
   FUNC robtarget PtH(num nR, num nZ, num nPsi, num nPhi, num nSide)
     VAR robtarget p;
+    VAR num nRc;
     p := pDown;
-    p.trans := [nR * Cos(nPsi), nR * Sin(nPsi), nZ + nAirCut];
+    nRc := nR + nSide * nHalfCorr;
+    p.trans := [nRc * Cos(nPsi), nRc * Sin(nPsi), nZ + nAirCut];
     IF nSide > 0 THEN
       p.rot := OrientZYX(nPsi + 90, 0, 180 - nPhi);
     ELSE

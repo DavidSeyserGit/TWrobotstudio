@@ -3,11 +3,10 @@
  */
 
 import { api, clearSessionId } from "./api.js";
-import { $ } from "./ui.js";
+import { $, bindMenu, escapeHtml, toast } from "./ui.js";
 import { moduleNameFor, pickLocalFiles, readDroppedFiles, readLocalHandle, saveLocalFile } from "./localFiles.js";
 import { loadWorkspace, saveWorkspace } from "./localStore.js";
 
-let currentPath = "$HOME";
 let monacoEditor = null;
 let monacoDiffEditor = null;
 let monacoReady = false;
@@ -28,16 +27,34 @@ const LOCAL_TASK = "Local";
 let restoringWorkspace = false;
 let persistTimer = 0;
 let workspaceCacheOk = false;
+let robotConnected = false;
+let robotTasks = [];
+let sendingToRobot = false;
+let robotIp = "";
+let robotState = null;
+let statePollTimer = null;
+const STATE_POLL_MS = 5000;
+const collapsedGroups = new Set();
 const THEME_KEY = "rws-theme";
 
 function init() {
   applyStoredTheme();
-  $("btn-connect").addEventListener("click", onConnect);
+  $("connect-form").addEventListener("submit", onConnect);
+  $("btn-connect-cancel").addEventListener("click", () => $("connect-dialog").close());
+  bindMenu($("robot-pill"), $("robot-menu"), {
+    onOpen: () => {
+      if (robotConnected) return true;
+      openConnectDialog();
+      return false;
+    },
+  });
+  bindMenu($("btn-more"), $("more-menu"));
   $("btn-refresh").addEventListener("click", onRefresh);
   $("btn-disconnect").addEventListener("click", onDisconnect);
   $("btn-theme").addEventListener("click", toggleTheme);
   $("btn-pull-robot").addEventListener("click", onPullFromRobot);
   $("btn-push-robot").addEventListener("click", onPushToRobot);
+  $("btn-save").addEventListener("click", () => activeTab && saveTab(activeTab, { force: true }));
   $("btn-load-draft").addEventListener("click", onLoadDraft);
   $("btn-diff-draft").addEventListener("click", onShowDiff);
   $("btn-discard-local").addEventListener("click", onDiscardLocalChanges);
@@ -48,7 +65,8 @@ function init() {
   document.addEventListener("keydown", onKeyDown);
 
   renderTaskTree([]);
-  renderFileTree([]);
+  renderLocalList();
+  renderRobotPill();
 
   initMonaco();
   restoreWorkspace();
@@ -99,8 +117,13 @@ function onKeyDown(event) {
   }
 }
 
+/** Primary action: local file -> load into the robot program; robot module -> write back. */
 function onPushToRobot() {
-  if (activeTab) {
+  const tab = activeTab ? openTabs.get(activeTab) : null;
+  if (!tab) return;
+  if (tab.local) {
+    onSendToRobot();
+  } else {
     saveTab(activeTab, { force: true });
   }
 }
@@ -120,12 +143,12 @@ async function onPullFromRobot() {
 
   const res = await api.module(tab.task, tab.module);
   if (!res.ok) {
-    alert(`Could not pull module: ${res.data.error || `HTTP ${res.status}`}`);
+    toast(`Could not reload ${tab.module} from the robot`, { type: "error", hint: res.data.error || `HTTP ${res.status}` });
     return;
   }
 
   applySyncedContent(activeTab, res.text || "");
-  setSyncStatus("Pulled from robot");
+  toast(`Reloaded ${tab.module} from the robot`, { type: "ok" });
 }
 
 async function onLoadDraft() {
@@ -136,7 +159,7 @@ async function onLoadDraft() {
 
   const res = await api.draft(tab.task, tab.module);
   if (!res.ok) {
-    alert(`Could not load draft: ${res.data.error || `HTTP ${res.status}`}`);
+    toast("Could not load the draft", { type: "error", hint: res.data.error || `HTTP ${res.status}` });
     tab.hasDraft = false;
     updateActionButtons();
     return;
@@ -170,7 +193,7 @@ async function onShowDiff() {
 
   const res = await api.module(tab.task, tab.module);
   if (!res.ok) {
-    alert(`Could not load diff: ${res.data.error || `HTTP ${res.status}`}`);
+    toast("Could not load the robot version to compare", { type: "error", hint: res.data.error || `HTTP ${res.status}` });
     return;
   }
 
@@ -261,50 +284,74 @@ function registerRapidLanguage() {
   });
 }
 
-async function onConnect() {
+const LAST_IP_KEY = "rws-last-ip";
+
+function openConnectDialog() {
+  try {
+    const last = localStorage.getItem(LAST_IP_KEY);
+    if (last && !robotIp) $("robot-ip").value = last;
+  } catch { /* storage blocked */ }
+  $("connect-error").classList.add("hidden");
+  $("connect-dialog").showModal();
+  $("robot-ip").select();
+}
+
+async function onConnect(event) {
+  event.preventDefault();
   const ip = $("robot-ip").value.trim();
-  if (!ip) return alert("Enter a robot IP.");
+  const showError = (msg) => {
+    $("connect-error").textContent = msg;
+    $("connect-error").classList.remove("hidden");
+  };
+  if (!ip) return showError("Enter the robot's IP address.");
 
-  const res = await api.connect(ip);
-  if (!res.ok) {
-    alert(res.data.error || `HTTP ${res.status}`);
-    setConnectionUI(false);
-    return;
+  const button = $("btn-connect");
+  button.disabled = true;
+  button.textContent = "Connecting…";
+  try {
+    const res = await api.connect(ip);
+    if (!res.ok) {
+      showError(res.data.error || `Could not reach ${ip} (HTTP ${res.status})`);
+      return;
+    }
+    const loginRes = await api.login($("username").value, $("password").value);
+    if (!loginRes.ok || !loginRes.data.ok) {
+      showError(loginRes.data.error || `Login failed (HTTP ${loginRes.status})`);
+      return;
+    }
+    $("connect-dialog").close();
+    try { localStorage.setItem(LAST_IP_KEY, ip); } catch { /* storage blocked */ }
+    onAuthenticated(ip);
+    toast(`Connected to ${ip}`, { type: "ok" });
+  } finally {
+    button.disabled = false;
+    button.textContent = "Connect";
   }
-
-  const loginRes = await api.login($("username").value, $("password").value);
-  if (!loginRes.ok || !loginRes.data.ok) {
-    alert(loginRes.data.error || `Login failed (${loginRes.status})`);
-    setConnectionUI(false);
-    return;
-  }
-
-  onAuthenticated(ip);
 }
 
 async function onRefresh() {
   await loadData();
   await refreshOpenDraftStates();
+  pollRobotState();
 }
 
 async function onDisconnect() {
   await api.logout();
   clearSessionId();
   stopSyncLoop();
+  stopStatePolling();
   setConnectionUI(false);
-  $("robot-name").textContent = "IRC5 (disconnected)";
-  $("status-robot").textContent = "No robot";
-  setSyncStatus("Sync idle");
+  setSyncStatus("");
   renderTaskTree([]);
-  renderFileTree([]);
   closeRobotTabs();
+  toast("Disconnected from the robot", { type: "info" });
 }
 
 function onAuthenticated(ip) {
+  robotIp = ip;
   setConnectionUI(true);
-  $("robot-name").textContent = `IRC5 (${ip})`;
-  $("status-robot").textContent = `IRC5 (${ip})`;
   startSyncLoop();
+  startStatePolling();
   loadData();
 }
 
@@ -323,53 +370,220 @@ async function restoreSession() {
 }
 
 function setConnectionUI(connected) {
-  $("connection-bar").classList.toggle("connected", connected);
+  robotConnected = connected;
+  if (!connected) {
+    robotTasks = [];
+    robotState = null;
+  }
+  renderRobotPill();
+  updateActionButtons();
+}
+
+// ---- Robot status (header pill) ---------------------------------------------
+
+function startStatePolling() {
+  stopStatePolling();
+  pollRobotState();
+  statePollTimer = setInterval(pollRobotState, STATE_POLL_MS);
+}
+
+function stopStatePolling() {
+  clearInterval(statePollTimer);
+  statePollTimer = null;
+}
+
+async function pollRobotState() {
+  if (!robotConnected) return;
+  const res = await api.robotState(targetTaskFor("MainModule"));
+  if (res.status === 401) {
+    // Backend restarted or session expired.
+    stopStatePolling();
+    stopSyncLoop();
+    setConnectionUI(false);
+    toast("The robot session ended", { type: "info", hint: "Click Connect to log in again." });
+    return;
+  }
+  robotState = res.ok ? res.data : { reachable: false };
+  renderRobotPill();
+}
+
+const OPMODE_NAMES = { AUTO: "AUTO", MANR: "Manual", MANF: "Manual 100%" };
+
+function renderRobotPill() {
+  const pill = $("robot-pill");
+  const dot = $("robot-dot");
+  const text = $("robot-pill-text");
+  pill.classList.toggle("disconnected", !robotConnected);
+  if (!robotConnected) {
+    text.textContent = "Connect to robot";
+    pill.title = "Connect to a robot controller";
+    $("robot-menu-info").innerHTML = "";
+    return;
+  }
+
+  const st = robotState;
+  const parts = [`<span>${escapeHtml(robotIp)}</span>`];
+  let dotClass = "ok";
+  if (st && st.reachable === false) {
+    parts.push('<span class="warn">unreachable</span>');
+    dotClass = "offline";
+  } else if (st) {
+    const manual = st.opmode && st.opmode.startsWith("MAN");
+    parts.push(escapeHtml(OPMODE_NAMES[st.opmode] || st.opmode || "?"));
+    if (st.execution === "running") {
+      parts.push("<b>running</b>");
+      dotClass = "running";
+    } else {
+      parts.push(escapeHtml(st.execution || "?"));
+      if (manual) dotClass = "manual";
+    }
+    if (st.controller && st.controller !== "motoron" && st.controller !== "motoroff") {
+      parts.push(`<span class="warn">${escapeHtml(st.controller)}</span>`);
+      dotClass = "offline";
+    }
+  }
+  text.innerHTML = parts.join('<span class="sep"> · </span>');
+  dot.className = `status-dot ${dotClass}`;
+  pill.title = "Robot status — click for details";
+
+  const pp = st?.pp;
+  $("robot-menu-info").innerHTML = st?.reachable === false
+    ? `<b>${escapeHtml(robotIp)}</b> is not answering.<br>Check the network cable or controller.`
+    : `<b>${escapeHtml(robotIp)}</b><br>`
+      + `Mode: <b>${escapeHtml(OPMODE_NAMES[st?.opmode] || st?.opmode || "—")}</b> · `
+      + `Program: <b>${escapeHtml(st?.execution || "—")}</b><br>`
+      + `Motors: <b>${escapeHtml(st?.controller || "—")}</b><br>`
+      + `PP: <b>${pp ? `${escapeHtml(pp.module)} › ${escapeHtml(pp.routine || "?")}${pp.line ? ` (line ${pp.line})` : ""}` : "—"}</b>`;
 }
 
 async function loadData() {
   await loadTasks();
-  await loadFiles(currentPath);
 }
 
 async function loadTasks() {
   const res = await api.tasks();
   if (!res.ok) {
+    robotTasks = [];
     renderTaskTree([]);
     return;
   }
-  renderTaskTree(res.data.tasks || []);
+  robotTasks = res.data.tasks || [];
+  renderTaskTree(robotTasks);
 }
 
 function renderTaskTree(tasks) {
   const container = $("task-tree");
   container.innerHTML = "";
 
+  if (!robotConnected) {
+    const hint = document.createElement("div");
+    hint.className = "tree-hint";
+    hint.innerHTML = 'Not connected.<br><button type="button" class="tool-btn">Connect…</button>';
+    hint.querySelector("button").addEventListener("click", openConnectDialog);
+    container.appendChild(hint);
+    return;
+  }
   if (tasks.length === 0) {
     container.appendChild(createEmptyTreeNode("No tasks loaded"));
     return;
   }
 
-  tasks.forEach((task) => {
-    const taskNode = createTreeNode(task.name, "⚙", true);
-    const state = document.createElement("span");
-    state.className = "state-label";
-    state.textContent = task.state || "";
-    taskNode.appendChild(state);
+  tasks.forEach((task, index) => {
+    const taskKey = `task:${task.name}`;
+    // The first motion task is open by default; others (background tasks) start collapsed.
+    if (index > 0 && !collapsedGroups.has(`seen:${taskKey}`)) {
+      collapsedGroups.add(`seen:${taskKey}`);
+      collapsedGroups.add(taskKey);
+    }
+    const collapsed = collapsedGroups.has(taskKey);
+    const taskNode = createGroupNode(task.name, collapsed, true);
+    if (task.state) {
+      const state = document.createElement("span");
+      state.className = "state-label";
+      state.textContent = task.state;
+      taskNode.appendChild(state);
+    }
+    taskNode.addEventListener("click", () => toggleGroup(taskKey));
     container.appendChild(taskNode);
+    if (collapsed) return;
 
     const children = document.createElement("div");
     children.className = "tree-children";
-    (task.modules || []).forEach((mod) => {
-      const node = createTreeNode(mod.name, "📄");
-      const tag = document.createElement("span");
-      tag.className = "tag";
-      tag.textContent = mod.type || "ProgMod";
-      node.appendChild(tag);
-      node.addEventListener("click", () => openModule(task.name, mod.name));
-      children.appendChild(node);
-    });
+    const modules = task.modules || [];
+    const program = modules.filter((m) => (m.type || "ProgMod") !== "SysMod");
+    const system = modules.filter((m) => (m.type || "ProgMod") === "SysMod");
+    program.forEach((mod) => children.appendChild(createModuleNode(task.name, mod.name)));
+    if (!program.length) {
+      children.appendChild(createEmptyTreeNode("No program modules"));
+    }
+    if (system.length) {
+      const sysKey = `sys:${task.name}`;
+      const sysOpen = collapsedGroups.has(`open:${sysKey}`);
+      const sysNode = createGroupNode(`System modules (${system.length})`, !sysOpen);
+      sysNode.classList.add("group");
+      sysNode.addEventListener("click", () => toggleGroup(`open:${sysKey}`));
+      children.appendChild(sysNode);
+      if (sysOpen) {
+        const sysChildren = document.createElement("div");
+        sysChildren.className = "tree-children";
+        system.forEach((mod) => sysChildren.appendChild(createModuleNode(task.name, mod.name)));
+        children.appendChild(sysChildren);
+      }
+    }
     container.appendChild(children);
   });
+}
+
+function toggleGroup(key) {
+  if (collapsedGroups.has(key)) collapsedGroups.delete(key);
+  else collapsedGroups.add(key);
+  renderTaskTree(robotTasks);
+}
+
+function createGroupNode(label, collapsed, bold = false) {
+  const node = createTreeNode(label, collapsed ? "▸" : "▾", bold);
+  node.querySelector(".icon").classList.add("chev");
+  return node;
+}
+
+function createModuleNode(task, module) {
+  const node = createTreeNode(module, "📄");
+  if (activeTab === `${task}/${module}`) node.classList.add("active");
+  node.addEventListener("click", () => openModule(task, module));
+  return node;
+}
+
+/** Local files (open as tabs) listed under "This computer". */
+function renderLocalList() {
+  const container = $("local-list");
+  container.innerHTML = "";
+  const locals = Array.from(openTabs).filter(([, tab]) => tab.local);
+  if (!locals.length) {
+    const hint = document.createElement("div");
+    hint.className = "tree-hint";
+    hint.textContent = "Open or drop .mod files to edit and simulate them without a robot.";
+    container.appendChild(hint);
+    return;
+  }
+  for (const [id, tab] of locals) {
+    const node = createTreeNode(tab.fileName, "📄");
+    if (id === activeTab) node.classList.add("active");
+    if (tab.dirty) {
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.title = "Unsaved changes";
+      node.appendChild(dot);
+    }
+    const close = document.createElement("span");
+    close.className = "close";
+    close.textContent = "×";
+    close.title = "Close";
+    close.addEventListener("click", (e) => closeTab(e, id));
+    node.appendChild(close);
+    node.title = `${tab.fileName} · MODULE ${tab.module}`;
+    node.addEventListener("click", () => activateTab(id));
+    container.appendChild(node);
+  }
 }
 
 function createTreeNode(label, icon, bold = false) {
@@ -404,7 +618,7 @@ async function openModule(task, module) {
 
   const res = await api.module(task, module);
   if (!res.ok) {
-    alert(`Could not load module: ${res.data.error || `HTTP ${res.status}`}`);
+    toast(`Could not open ${module}`, { type: "error", hint: res.data.error || `HTTP ${res.status}` });
     return;
   }
 
@@ -597,7 +811,7 @@ function ensureEditor() {
 
 function showDiffView(originalContent, modifiedContent, statusText = "Diff: robot left, editor right") {
   if (!monacoReady) {
-    alert("Diff view requires Monaco to finish loading.");
+    toast("The editor is still loading — try Compare again in a moment.", { type: "info" });
     return;
   }
 
@@ -627,7 +841,7 @@ function showDiffView(originalContent, modifiedContent, statusText = "Diff: robo
   monacoDiffEditor.setModel({ original: originalModel, modified: modifiedModel });
   oldModel?.original?.dispose();
   oldModel?.modified?.dispose();
-  $("btn-diff-draft").textContent = "Close Diff";
+  $("btn-diff-draft").textContent = "Close compare";
   setSyncStatus(statusText);
 }
 
@@ -644,7 +858,7 @@ function closeDiffView() {
     monacoDiffEditor.dispose();
     monacoDiffEditor = null;
   }
-  $("btn-diff-draft").textContent = "Diff";
+  $("btn-diff-draft").textContent = "Compare";
   ensureEditor();
 }
 
@@ -683,6 +897,8 @@ function renderTabs() {
     close.addEventListener("click", (e) => closeTab(e, id));
     container.appendChild(el);
   });
+  renderLocalList();
+  if (robotConnected) renderTaskTree(robotTasks);
   updateActionButtons();
 }
 
@@ -727,7 +943,8 @@ async function saveTab(id, options = {}) {
   if (!res.ok) {
     tab.saveError = true;
     renderTabs();
-    setSyncStatus(`Save failed: ${res.data.error || `HTTP ${res.status}`}`);
+    setSyncStatus("Send failed");
+    toast(`Could not write ${tab.module} to the robot`, { type: "error", hint: res.data.error || `HTTP ${res.status}` });
     return;
   }
 
@@ -741,6 +958,11 @@ async function saveTab(id, options = {}) {
 
   renderTabs();
   updateSyncStatus();
+  if (tab.loadWarning) {
+    toast(`${tab.module} saved on the robot, but loading it failed`, { type: "error", hint: tab.loadMessage || "Check the FlexPendant event log." });
+  } else {
+    toast(`${tab.module} written to the robot`, { type: "ok" });
+  }
 }
 
 function startSyncLoop() {
@@ -801,7 +1023,7 @@ async function syncTabFromController(id) {
 function updateSyncStatus() {
   const active = activeTab ? openTabs.get(activeTab) : null;
   if (active?.local && !diffMode) {
-    setSyncStatus(active.saving ? "Saving file..." : active.dirty ? `${active.fileName}: unsaved changes` : `${active.fileName}: saved`);
+    setSyncStatus(active.saving ? "Saving…" : active.dirty ? `${active.fileName} · unsaved changes` : `${active.fileName} · saved`);
     updateActionButtons();
     return;
   }
@@ -816,11 +1038,11 @@ function updateSyncStatus() {
   } else if (tabs.some((tab) => tab.saving)) {
     setSyncStatus("Saving...");
   } else if (tabs.some((tab) => tab.dirty)) {
-    setSyncStatus("Ready to push");
+    setSyncStatus("Changes not sent to the robot yet");
   } else if (tabs.length > 0) {
-    setSyncStatus("Synced");
+    setSyncStatus("In sync with the robot");
   } else {
-    setSyncStatus("Sync idle");
+    setSyncStatus("");
   }
   updateActionButtons();
 }
@@ -830,27 +1052,96 @@ function setSyncStatus(message) {
 }
 
 function updateActionButtons() {
-  const pushButton = $("btn-push-robot");
-  const draftButton = $("btn-load-draft");
-  const pullButton = $("btn-pull-robot");
-  const diffButton = $("btn-diff-draft");
-  const discardButton = $("btn-discard-local");
   const tab = activeTab ? openTabs.get(activeTab) : null;
-  pushButton.disabled = !tab || tab.saving;
-  pushButton.textContent = tab?.local
-    ? (tab.saving ? "Saving..." : "Save File")
-    : (tab?.saving ? "Pushing..." : "Push to Robot");
-  pushButton.title = tab?.local ? "Save to the local file (Cmd/Ctrl+S)" : "Write the module to the controller (Cmd/Ctrl+S)";
-  pullButton.disabled = !tab || tab.saving;
-  pullButton.textContent = tab?.local ? "Reload" : "Pull";
-  pullButton.title = tab?.local
-    ? (tab.handle ? "Reload this file from disk" : "Re-open this file from disk")
-    : "Pull the latest version from the controller";
-  draftButton.disabled = !tab || tab.local || !tab.hasDraft || tab.saving;
-  diffButton.disabled = !tab || tab.saving;
-  diffButton.textContent = diffMode ? "Close Diff" : "Diff";
-  discardButton.disabled = !tab || !tab.dirty || tab.saving;
+  const busy = Boolean(tab?.saving || sendingToRobot);
+
+  const primary = $("btn-push-robot");
+  primary.textContent = sendingToRobot || (!tab?.local && tab?.saving) ? "Sending…" : "Send to Robot";
+  if (!tab) {
+    primary.disabled = true;
+    primary.title = "Open a file first";
+  } else if (!robotConnected) {
+    primary.disabled = true;
+    primary.title = "Connect to the robot first";
+  } else if (tab.local) {
+    primary.disabled = busy;
+    primary.title = "Load this file into the robot program (replaces the module with the same name) and set PP to main";
+  } else {
+    primary.disabled = busy || !tab.dirty;
+    primary.title = tab.dirty ? "Write your changes to this module on the robot (Cmd/Ctrl+S)" : "No changes to send";
+  }
+
+  const save = $("btn-save");
+  save.classList.toggle("hidden", !tab?.local);
+  save.disabled = !tab?.local || busy || !tab.dirty;
+  save.textContent = tab?.local && tab.saving ? "Saving…" : "Save";
+
+  $("btn-simulate").disabled = !tab;
+  $("btn-more").disabled = !tab;
+
+  const reload = $("btn-pull-robot");
+  reload.disabled = !tab || busy;
+  reload.textContent = tab?.local ? "Reload from disk" : "Reload from robot";
+  const diff = $("btn-diff-draft");
+  diff.disabled = !tab || busy;
+  diff.textContent = diffMode ? "Close compare" : tab?.local ? "Compare with saved file" : "Compare with robot";
+  const draft = $("btn-load-draft");
+  draft.classList.toggle("hidden", !tab || tab.local || !tab.hasDraft);
+  draft.disabled = busy;
+  $("btn-discard-local").disabled = !tab || !tab.dirty || busy;
+
   $("sim-reload-file")?.classList.toggle("hidden", !tab?.local);
+}
+
+/** The task a module should go to: the one that already has it, else the first motion task. */
+function targetTaskFor(module) {
+  const lower = module.toLowerCase();
+  const owner = robotTasks.find((t) => (t.modules || []).some((m) => m.name.toLowerCase() === lower));
+  if (owner) return owner.name;
+  const normal = robotTasks.find((t) => (t.type || "normal").toLowerCase() === "normal");
+  return (normal || robotTasks[0])?.name || "T_ROB1";
+}
+
+async function onSendToRobot() {
+  const id = activeTab;
+  const tab = id ? openTabs.get(id) : null;
+  if (!tab?.local || !robotConnected || sendingToRobot) return;
+
+  const content = tab.content;
+  const module = moduleNameFor(tab.fileName, content);
+  const task = targetTaskFor(module);
+  const replaces = robotTasks.some((t) => t.name === task && (t.modules || []).some((m) => m.name.toLowerCase() === module.toLowerCase()));
+  const hasMain = /^\s*PROC\s+main\s*\(/im.test(content);
+  const lines = [
+    `Load "${module}" into ${task} on the robot?`,
+    "",
+    replaces ? `This replaces the module "${module}" that is loaded there now.` : `"${module}" is new in ${task}.`,
+    hasMain ? "The program pointer moves to main." : "The program pointer is not changed.",
+    "The program must be stopped.",
+  ];
+  if (!confirm(lines.join("\n"))) {
+    return;
+  }
+
+  sendingToRobot = true;
+  updateActionButtons();
+  setSyncStatus(`Sending ${module} to ${task}…`);
+  try {
+    const res = await api.sendModule(task, module, content, hasMain);
+    if (res.ok) {
+      toast(`Loaded ${module} into ${task}${res.data.ppMain ? " · program pointer at main" : ""}`, { type: "ok" });
+      loadTasks();
+      pollRobotState();
+    } else {
+      const d = res.data || {};
+      toast(`Could not send ${module} to the robot${d.step ? ` (${d.step})` : ""}: ${d.error || `HTTP ${res.status}`}`,
+        { type: "error", hint: d.hint || "" });
+    }
+    updateSyncStatus();
+  } finally {
+    sendingToRobot = false;
+    updateActionButtons();
+  }
 }
 
 async function refreshDraftState(id) {
@@ -868,31 +1159,6 @@ async function refreshDraftState(id) {
 
 async function refreshOpenDraftStates() {
   await Promise.all(Array.from(openTabs.keys()).map(refreshDraftState));
-}
-
-async function loadFiles(path) {
-  currentPath = path;
-  const res = await api.listFiles(path);
-  if (!res.ok) {
-    renderFileTree([]);
-    return;
-  }
-  renderFileTree(res.data.entries || []);
-}
-
-function renderFileTree(entries) {
-  const container = $("file-tree");
-  container.innerHTML = "";
-
-  if (entries.length === 0) {
-    container.appendChild(createEmptyTreeNode("Empty"));
-    return;
-  }
-
-  entries.forEach((entry) => {
-    const node = createTreeNode(entry.name, entry.is_dir ? "📁" : "📄");
-    container.appendChild(node);
-  });
 }
 
 init();
@@ -918,7 +1184,7 @@ async function toggleSimulator() {
     } catch (err) {
       console.error("Simulator failed to load", err);
       setSimulatorOpen(false);
-      alert("Could not load the 3D simulator. three.js is loaded from cdn.jsdelivr.net, so internet access is required.");
+      toast("Could not load the 3D simulator", { type: "error", hint: "three.js is loaded from cdn.jsdelivr.net, so internet access is required." });
       return;
     }
   }
@@ -1045,7 +1311,7 @@ async function onOpenLocalFiles() {
   try {
     openLocalFiles(await pickLocalFiles());
   } catch (err) {
-    alert(`Could not open file: ${err?.message || err}`);
+    toast("Could not open the file", { type: "error", hint: String(err?.message || err) });
   }
 }
 
@@ -1144,7 +1410,7 @@ async function saveLocalTab(id) {
     updateSyncStatus();
     if (!res.cancelled) {
       tab.saveError = true;
-      setSyncStatus(`Save failed: ${res.error || "unknown error"}`);
+      toast(`Could not save ${tab.fileName}`, { type: "error", hint: res.error || "" });
     }
     return;
   }
@@ -1158,7 +1424,9 @@ async function saveLocalTab(id) {
   renderTabs();
   updateSyncStatus();
   if (res.method === "downloaded") {
-    setSyncStatus(`${tab.fileName} downloaded (this browser can't save in place)`);
+    toast(`${tab.fileName} downloaded`, { type: "info", hint: "This browser can't save in place." });
+  } else {
+    toast(`Saved ${tab.fileName}`, { type: "ok", timeout: 2000 });
   }
 }
 
@@ -1187,7 +1455,7 @@ function initFileDrop() {
     try {
       openLocalFiles(await readDroppedFiles(e.dataTransfer));
     } catch (err) {
-      alert(`Could not open dropped file: ${err?.message || err}`);
+      toast("Could not open the dropped file", { type: "error", hint: String(err?.message || err) });
     }
   });
 }

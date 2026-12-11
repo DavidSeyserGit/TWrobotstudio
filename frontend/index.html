@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ABB Robot RWS Studio</title>
+  <title>RWS Studio</title>
   <link rel="stylesheet" href="styles.css">
   <script type="importmap">
     {
@@ -16,28 +16,56 @@
 </head>
 <body>
   <div class="app">
-    <div class="connection-bar" id="connection-bar">
-      <div class="connection-fields">
-        <input type="text" id="robot-ip" placeholder="Robot IP" value="192.168.125.1">
-        <input type="text" id="username" placeholder="Username" value="Default User">
-        <input type="password" id="password" placeholder="Password" value="robotics">
-        <button id="btn-connect">Connect</button>
+    <header class="topbar">
+      <div class="brand">RWS Studio</div>
+      <div class="menu-wrap">
+        <button id="robot-pill" class="robot-pill" type="button" aria-haspopup="true" title="Robot connection">
+          <span class="status-dot" id="robot-dot"></span>
+          <span id="robot-pill-text">Connect to robot</span>
+        </button>
+        <div class="menu hidden" id="robot-menu" role="menu">
+          <div class="menu-info" id="robot-menu-info"></div>
+          <button type="button" class="menu-item" id="btn-refresh" role="menuitem">Refresh modules</button>
+          <button type="button" class="menu-item danger" id="btn-disconnect" role="menuitem">Disconnect</button>
+        </div>
       </div>
-      <div class="connection-actions">
+      <div class="topbar-right">
         <button id="btn-theme" class="icon-btn" title="Toggle dark mode">◐</button>
-        <button id="btn-refresh" class="icon-btn" title="Refresh">↻</button>
-        <button id="btn-disconnect" class="icon-btn" title="Disconnect">⏻</button>
       </div>
-      <div id="connect-status" class="status hidden"></div>
-    </div>
+    </header>
+
+    <dialog class="dialog" id="connect-dialog">
+      <form method="dialog" id="connect-form">
+        <h2>Connect to robot</h2>
+        <label>Robot IP <input type="text" id="robot-ip" value="192.168.125.1" autocomplete="off" required></label>
+        <label>User <input type="text" id="username" value="Default User" autocomplete="username"></label>
+        <label>Password <input type="password" id="password" value="robotics" autocomplete="current-password"></label>
+        <p class="dialog-error hidden" id="connect-error"></p>
+        <div class="dialog-actions">
+          <button type="button" class="tool-btn" id="btn-connect-cancel">Cancel</button>
+          <button type="submit" class="tool-btn primary" id="btn-connect">Connect</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toasts" id="toasts" aria-live="polite"></div>
 
     <div class="workspace">
       <aside class="sidebar left">
         <div class="panel">
-          <div class="panel-header">
-            <span>RAPID TASKS & MODULES</span>
-          </div>
-          <div class="tree" id="task-tree"></div>
+          <section class="side-section">
+            <div class="side-head">
+              <span>This computer</span>
+              <button id="btn-open-local" class="icon-btn small" title="Open .mod/.sys files (or drop them on the editor)">+</button>
+            </div>
+            <div class="tree" id="local-list"></div>
+          </section>
+          <section class="side-section grow">
+            <div class="side-head">
+              <span>Robot</span>
+            </div>
+            <div class="tree" id="task-tree"></div>
+          </section>
         </div>
       </aside>
 
@@ -45,18 +73,26 @@
         <div class="editor-bar">
           <div class="editor-tabs" id="editor-tabs"></div>
           <div class="editor-actions">
-            <button id="btn-open-local" class="tool-btn" title="Open .mod/.sys files from this computer (no robot needed). You can also drop files here.">Open File</button>
-            <button id="btn-simulate" class="tool-btn" title="Offline 3D preview of the program (IRB 2400-16)">Simulate</button>
-            <button id="btn-pull-robot" class="tool-btn" disabled>Pull</button>
-            <button id="btn-load-draft" class="tool-btn" disabled>Load Draft</button>
-            <button id="btn-diff-draft" class="tool-btn" disabled>Diff</button>
-            <button id="btn-discard-local" class="tool-btn" disabled>Discard</button>
-            <button id="btn-push-robot" class="tool-btn primary" disabled>Push to Robot</button>
+            <button id="btn-save" class="tool-btn hidden" title="Save (Cmd/Ctrl+S)">Save</button>
+            <div class="menu-wrap">
+              <button id="btn-more" class="tool-btn icon" title="More actions" aria-haspopup="true" disabled>⋯</button>
+              <div class="menu right hidden" id="more-menu" role="menu">
+                <button type="button" class="menu-item" id="btn-pull-robot" role="menuitem">Reload</button>
+                <button type="button" class="menu-item" id="btn-diff-draft" role="menuitem">Compare</button>
+                <button type="button" class="menu-item" id="btn-load-draft" role="menuitem">Load draft</button>
+                <button type="button" class="menu-item danger" id="btn-discard-local" role="menuitem">Discard changes</button>
+              </div>
+            </div>
+            <button id="btn-simulate" class="tool-btn" title="Offline 3D preview (IRB 2400-16)" disabled>Simulate</button>
+            <button id="btn-push-robot" class="tool-btn primary" disabled>Send to Robot</button>
           </div>
         </div>
         <div class="editor-container" id="editor-container">
           <div class="editor-placeholder" id="editor-placeholder">
-            <p>Connect to a robot and click a module, or <strong>Open File</strong> / drop a .mod file here to work offline.</p>
+            <div class="placeholder-body">
+              <p class="placeholder-title">No file open</p>
+              <p>Drop a <code>.mod</code> file here, click <strong>+</strong> under <em>This computer</em>, or pick a module under <em>Robot</em>.</p>
+            </div>
           </div>
         </div>
       </main>
@@ -64,8 +100,7 @@
       <section class="sim-panel hidden" id="sim-panel" aria-label="Offline simulation">
         <div class="sim-toolbar">
           <button id="sim-close" class="tool-btn" title="Back to the editor (Esc)">← Editor</button>
-          <span class="sim-title">Simulation <span class="muted">· IRB 2400-16</span></span>
-          <label class="sim-field">PROC <select id="sim-proc"></select></label>
+          <label class="sim-field" title="Routine to simulate"><select id="sim-proc"></select></label>
           <span class="sim-sep"></span>
           <button id="sim-step-back" class="tool-btn icon" title="Previous instruction (←)">⏮</button>
           <button id="sim-play" class="tool-btn icon primary" title="Play / pause (Space)">▶</button>
@@ -81,34 +116,40 @@
             <option value="256">256×</option>
             <option value="1024">1024×</option>
           </select>
-        </div>
-        <div class="sim-toolbar secondary">
-          <span class="sim-field">View</span>
-          <div class="seg-group">
-            <button class="tool-btn" data-view="iso" title="Isometric (1)">Iso</button>
-            <button class="tool-btn" data-view="top" title="Top (2)">Top</button>
-            <button class="tool-btn" data-view="front" title="Front (3)">Front</button>
-            <button class="tool-btn" data-view="side" title="Side (4)">Side</button>
+          <span class="sim-sep"></span>
+          <div class="menu-wrap">
+            <button id="sim-layers-btn" class="tool-btn" aria-haspopup="true">Layers ▾</button>
+            <div class="menu right sim-menu hidden" id="sim-layers-menu">
+              <label class="sim-check"><input type="checkbox" id="sim-show-robot" checked> Robot</label>
+              <label class="sim-check"><input type="checkbox" id="sim-show-path" checked> Path</label>
+              <label class="sim-check"><input type="checkbox" id="sim-show-targets" checked> Targets</label>
+              <label class="sim-check"><input type="checkbox" id="sim-show-labels" checked> Labels</label>
+              <label class="sim-check"><input type="checkbox" id="sim-show-stock" checked> Stock</label>
+              <label class="sim-check" title="Executed TCP trace"><input type="checkbox" id="sim-show-trace" checked> TCP trace
+                <input type="color" id="sim-trace-color" class="sim-color-input" value="#00c853" title="Trace colour" aria-label="Trace colour"></label>
+            </div>
           </div>
-          <button id="sim-fit" class="tool-btn" title="Fit robot and path (F)">Fit</button>
-          <span class="sim-sep"></span>
-          <label class="sim-check"><input type="checkbox" id="sim-show-robot" checked> Robot</label>
-          <label class="sim-check"><input type="checkbox" id="sim-show-targets" checked> Targets</label>
-          <label class="sim-check"><input type="checkbox" id="sim-show-labels" checked> Labels</label>
-          <label class="sim-check"><input type="checkbox" id="sim-show-path" checked> Path</label>
-          <label class="sim-check"><input type="checkbox" id="sim-show-stock" checked> Stock</label>
-          <button id="sim-stock-btn" class="tool-btn" title="Configure EPS stock block, cutter and cutaway">Cut setup ▾</button>
-          <label class="sim-check" title="Show executed TCP trace"><input type="checkbox" id="sim-show-trace" checked> Trace</label>
-          <input type="color" id="sim-trace-color" class="sim-color-input" value="#00c853" title="Colour of the executed TCP trace" aria-label="Trace colour">
-          <span class="sim-sep"></span>
-          <label class="sim-field" title="Joint angles (deg) the robot starts from">Start <input type="text" id="sim-start" spellcheck="false"></label>
-          <button id="sim-reload-file" class="tool-btn hidden" title="Reload local file from disk">Reload file</button>
-          <button id="sim-rerun" class="tool-btn" title="Re-run simulation">Re-run</button>
-          <button id="sim-fullscreen" class="tool-btn" title="Full screen">⛶ Full screen</button>
+          <div class="menu-wrap">
+            <button id="sim-setup-btn" class="tool-btn" aria-haspopup="true">Setup ▾</button>
+            <div class="menu right sim-menu hidden" id="sim-setup-menu">
+              <label class="sim-menu-field" title="Joint angles (deg) the robot starts from">Start joints
+                <input type="text" id="sim-start" spellcheck="false"></label>
+              <button type="button" id="sim-stock-btn" class="menu-item">Stock &amp; cutter…</button>
+              <button type="button" id="sim-reload-file" class="menu-item hidden" title="Reload the local file from disk and re-run">Reload file from disk</button>
+            </div>
+          </div>
+          <button id="sim-fullscreen" class="tool-btn icon" title="Full screen">⛶</button>
         </div>
         <div class="sim-body">
           <div class="sim-viewport" id="sim-viewport">
             <div class="sim-empty hidden" id="sim-empty">Open a module (or a local file) to simulate it.</div>
+            <div class="sim-views" role="group" aria-label="Camera">
+              <button class="tool-btn" data-view="iso" title="Isometric (1)">Iso</button>
+              <button class="tool-btn" data-view="top" title="Top (2)">Top</button>
+              <button class="tool-btn" data-view="front" title="Front (3)">Front</button>
+              <button class="tool-btn" data-view="side" title="Side (4)">Side</button>
+              <button id="sim-fit" class="tool-btn" title="Fit robot and path (F)">Fit</button>
+            </div>
             <div class="sim-popover hidden" id="sim-stock-popover" role="dialog" aria-label="Stock and cutter setup">
               <div class="sim-pop-head">
                 <strong>Stock &amp; Cutter</strong>
@@ -204,32 +245,10 @@
           </div>
         </div>
       </section>
-      <aside class="sidebar right">
-        <div class="panel">
-          <div class="panel-header">
-            <span>ROBOT</span>
-          </div>
-          <div class="robot-list" id="robot-list">
-            <div class="robot-item active">
-              <span class="status-dot online"></span>
-              <span class="robot-name" id="robot-name">IRC5 (disconnected)</span>
-              <span class="robot-state" id="robot-state">—</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span>FILES ($HOME)</span>
-          </div>
-          <div class="tree file-tree" id="file-tree"></div>
-        </div>
-      </aside>
     </div>
 
     <footer class="status-bar">
-      <div class="status-item" id="status-robot">No robot</div>
-      <div class="status-item sync" id="status-sync">Sync idle</div>
+      <div class="status-item sync" id="status-sync"></div>
     </footer>
   </div>
 

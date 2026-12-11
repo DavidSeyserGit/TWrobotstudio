@@ -29,11 +29,24 @@ export function cutterAxisUpLocal(axis = "+Z") {
 }
 
 /**
+ * A work object taught with Z pointing DOWN (e.g. rot [0,0,1,0]) still has
+ * X and Y along the block edges. Turn it 180 deg about its X axis so Z points
+ * up again, moving the origin by sy along the old Y so the block still spans
+ * [0..sx] x [0..sy] from the same physical corner. Z-up frames are unchanged.
+ */
+export function levelWobjFrame(frame, sy = 0) {
+  const f = frame || IDENTITY_POSE;
+  if (qrot(f.q, [0, 0, 1])[2] >= 0) return f;
+  return poseMul(f, { p: [0, sy, 0], q: [0, 1, 0, 0] });
+}
+
+/**
  * Resolve world pose of the stock's local origin (0, 0, 0), where the block
  * spans [0..sx] x [0..sy] x [0..sz] (floor z = 0, top face z = sz).
  */
 export function resolveStockFrame(wobjFrame, size, align = "bottom-corner", offset = [0, 0, 0]) {
   const [sx, sy, sz] = size;
+  wobjFrame = levelWobjFrame(wobjFrame, sy);
   let shift;
   switch (align) {
     case "top-corner":
@@ -202,7 +215,8 @@ export function detectStockConfig(result) {
       wobj = wobjs.find((w) => w.name !== "wobj0") || wobjs[0];
     }
 
-    const wInv = poseInv(wobj.frame || IDENTITY_POSE);
+    const flipped = levelWobjFrame(wobj.frame, 0) !== (wobj.frame || IDENTITY_POSE);
+    const wInv = poseInv(levelWobjFrame(wobj.frame, 0));
     const R = matFromQ(wInv.q);
     const tp = wInv.p;
     let minX = Infinity, maxX = -Infinity;
@@ -244,6 +258,8 @@ export function detectStockConfig(result) {
         Math.floor((minY - padXY) / 10) * 10,
         topZ - sz,
       ];
+      // resolveStockFrame shifts a flipped frame by sy along its Y.
+      if (flipped) offset[1] += sy;
     } else {
       size = [400, 400, 150];
       align = "top-center";

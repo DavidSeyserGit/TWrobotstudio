@@ -14,12 +14,28 @@ backend/
   state.py            In-memory session storage keyed by X-Session-Id
   rws_client.py       Low-level HTTP client for talking to the robot controller
   auth_service.py     Authentication logic (currently HTTP Digest Auth)
-  parsers.py          Response parsers (HTML directory listing, JSON listing)
+  parsers.py          Response parsers (HTML/JSON listings, status, PP, position, symbols, elog)
+  program_service.py  Send a module to the controller: upload, loadmod (replace), PP to main
+  robot_service.py    Shared RWS read/query operations (tasks, modules, position, symbols, elog, files)
+  draft_service.py    Local draft storage & pre-push module backups (.drafts/)
+  sim_service.py      Python bridge to the headless Node offline simulator
   routes/
     __init__.py       Blueprint registration
     auth.py           /api/connect, /api/login, /api/logout
-    system.py         /api/system
+    system.py         /api/system, /api/robot/state, /api/robot/position, /api/robot/elog
+    rapid.py          /api/rapid/* (tasks, modules, /api/rapid/symbol, /api/rapid/push)
     files.py          /api/files, /api/file
+    drafts.py         /api/drafts, /api/draft, /api/draft/diff
+```
+
+### MCP Server (`robot_mcp/`)
+
+```
+robot_mcp/
+  server.py           Official MCP SDK (FastMCP) server (stdio & streamable-http)
+  __main__.py         Entrypoint for `python -m robot_mcp`
+  sim_runner.mjs      Headless Node CLI wrapper around frontend/js/sim/
+  README.md           Setup, tools, resources, prompts, and safety guardrails
 ```
 
 Guidelines when adding backend code:
@@ -39,7 +55,7 @@ frontend/
   styles.css
   js/
     api.js      All fetch calls to /api/*
-    ui.js       Tiny DOM helpers ($, show, hide, escapeHtml)
+    ui.js       Tiny DOM helpers ($, escapeHtml, toast, bindMenu)
     localFiles.js  Open/save RAPID files on this computer (offline work)
     app.js      Main application logic and event handlers
     sim/        Offline 3D simulator (no backend calls)

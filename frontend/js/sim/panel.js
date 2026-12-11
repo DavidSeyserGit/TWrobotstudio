@@ -11,7 +11,7 @@
  *   onReloadFile(opts)      optional reload-from-disk hook for local tabs
  */
 
-import { $, escapeHtml } from "../ui.js";
+import { $, bindMenu, escapeHtml } from "../ui.js";
 import { IRB2400_16 } from "./kinematics.js";
 import { IDENTITY_POSE } from "./math.js";
 import { listProcs, simulateProgram } from "./rapidInterp.js";
@@ -82,10 +82,6 @@ export function createSimPanel({ getProgram, onLine, onReveal, onIssues, onClose
   $("sim-step-back").addEventListener("click", () => step(-1));
   $("sim-reload-file")?.addEventListener("click", async () => {
     if (onReloadFile && await onReloadFile({ interactive: true })) return;
-    run();
-  });
-  $("sim-rerun").addEventListener("click", async () => {
-    if (onReloadFile && await onReloadFile({ interactive: false })) return;
     run();
   });
   $("sim-fit").addEventListener("click", () => viewer.fit());
@@ -174,9 +170,13 @@ export function createSimPanel({ getProgram, onLine, onReveal, onIssues, onClose
     try { localStorage.setItem(TRACE_COLOR_KEY, e.target.value); } catch { /* private mode */ }
   });
   document.addEventListener("fullscreenchange", () => {
-    $("sim-fullscreen").textContent = document.fullscreenElement ? "⤓ Exit full screen" : "⛶ Full screen";
+    $("sim-fullscreen").textContent = document.fullscreenElement ? "⤓" : "⛶";
+    $("sim-fullscreen").title = document.fullscreenElement ? "Exit full screen" : "Full screen";
   });
   document.addEventListener("keydown", onKey);
+  // Registered after onKey so Escape first closes an open menu, not the view.
+  bindMenu($("sim-layers-btn"), $("sim-layers-menu"), { closeOnItem: false });
+  bindMenu($("sim-setup-btn"), $("sim-setup-menu"));
   $("sim-proc").addEventListener("change", (e) => {
     selectedProc = e.target.value;
     t = 0;
@@ -498,6 +498,7 @@ export function createSimPanel({ getProgram, onLine, onReveal, onIssues, onClose
     else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
     else if (e.key === "Escape") {
       const pop = $("sim-stock-popover");
+      if (document.querySelector("#sim-panel .menu:not(.hidden)")) return;
       if (!pop.classList.contains("hidden")) pop.classList.add("hidden");
       else if (!document.fullscreenElement) onClose();
     }
@@ -513,7 +514,17 @@ export function createSimPanel({ getProgram, onLine, onReveal, onIssues, onClose
       ? `${result.segments.filter((s) => s.kind !== "Wait").length} moves · ${formatDurationLong(result.duration)} est. · ` +
         `<span class="sev-error">${counts.error} errors</span> · <span class="sev-warning">${counts.warning} warnings</span>`
       : "";
-    $("sim-summary").innerHTML = summary;
+    // Data declared in another module (e.g. CalibData) that isn't open here.
+    const missing = new Set();
+    for (const i of issues) {
+      const m = /^'(\w+)' is not declared in the open modules/.exec(i.message);
+      if (m) missing.add(m[1]);
+    }
+    const hint = missing.size
+      ? `<div class="sim-missing">Not declared in the open files: <b>${[...missing].map(escapeHtml).join(", ")}</b>.
+         Open the module that declares them too (for example <code>CalibData.mod</code>); every open file is simulated together.</div>`
+      : "";
+    $("sim-summary").innerHTML = summary + hint;
     $("sim-issues").innerHTML = sorted.length
       ? sorted.map((i) => `
         <div class="sim-issue sev-${i.severity}"${i.line ? ` data-line="${i.line}" data-module="${escapeHtml(i.module || "")}"` : ""}>

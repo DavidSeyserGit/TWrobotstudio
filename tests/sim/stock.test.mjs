@@ -179,7 +179,11 @@ test("backward scrubbing via checkpoints reproduces identical heights and volume
 
 test("BowlMill6Axis.mod auto-detects EPS block and carves accurate bowl cleanly", () => {
   const src = fs.readFileSync(new URL("../../programs/BowlMill6Axis.mod", import.meta.url), "utf8");
-  const res = simulateProgram({ sources: [{ module: "BowlMill6Axis", content: src }], entry: "main" });
+  const calib = fs.readFileSync(new URL("../../programs/CalibData.mod", import.meta.url), "utf8");
+  const res = simulateProgram({
+    sources: [{ module: "MainModule", content: src }, { module: "CalibData", content: calib }],
+    entry: "main",
+  });
   assert.deepEqual(res.issues, []);
   const cfg = detectStockConfig(res);
   const c = res.meta.constants;

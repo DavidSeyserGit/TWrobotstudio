@@ -7,6 +7,14 @@ from html.parser import HTMLParser
 from flask import Blueprint, current_app, request, jsonify, Response
 
 from backend.rws_client import request as rws_request, RWSClientError
+from backend.program_service import PushError, push_module
+from backend.robot_service import (
+    RobotServiceError,
+    list_tasks as service_list_tasks,
+    module_candidates as _module_candidates,
+    read_module_source,
+    read_rapid_symbol,
+)
 
 rapid_bp = Blueprint("rapid", __name__, url_prefix="/api")
 
@@ -67,124 +75,38 @@ def _response_summary(resp, limit=300):
     }
 
 
-def _load_modules(task_name, session_id):
-    """Load modules for a task, trying a few RWS path variants and link relations."""
-    encoded = urllib.parse.quote(task_name, safe="")
-
-    # First, inspect task detail for a modules link relation.
-    try:
-        detail_resp = rws_request("GET", f"/rw/rapid/tasks/{encoded}?json=1", session_id)
-        if detail_resp.status_code < 400:
-            body = detail_resp.json()
-
-            # Follow modules link if present.
-            modules_link = body.get("_links", {}).get("modules", {}).get("href")
-            if modules_link:
-                mod_resp = rws_request("GET", modules_link, session_id)
-                if mod_resp.status_code < 400:
-                    return _extract_state(mod_resp.json())
-
-            # Embedded modules if present.
-            if "modules" in body.get("_embedded", {}):
-                return body["_embedded"]["modules"].get("_state", [])
-    except Exception as exc:
-        _log(f"task detail failed: {exc}")
-
-    # Fallback: try direct paths.
-    paths = [
-        f"/rw/rapid/tasks/{encoded}/modules?json=1",
-        f"/rw/rapid/tasks/{task_name}/modules?json=1",
-        f"/rw/rapid/tasks/{encoded}/module?json=1",
-        f"/rw/rapid/modules?json=1&task={encoded}",
-        f"/rw/rapid/modules?json=1",
-    ]
-
-    for path in paths:
-        try:
-            resp = rws_request("GET", path, session_id)
-            if resp.status_code < 400:
-                try:
-                    return _extract_state(resp.json())
-                except Exception as exc:
-                    _log(f"modules JSON parse failed: {exc}")
-                    return []
-        except Exception as exc:
-            _log(f"modules {path} failed: {exc}")
-
-    return []
-
-
 @rapid_bp.route("/rapid/tasks", methods=["GET"])
 def tasks():
     """Return all RAPID tasks with their loaded modules."""
     try:
-        tasks_resp = rws_request("GET", "/rw/rapid/tasks?json=1", _session_id())
+        result = service_list_tasks(_session_id())
+    except RobotServiceError as exc:
+        return jsonify({
+            "error": exc.message,
+            "status": exc.status,
+            "preview": exc.preview,
+        }), exc.status
     except RWSClientError as exc:
         return jsonify({"error": str(exc)}), 502
-
-    if tasks_resp.status_code >= 400:
-        return jsonify({
-            "error": "failed to read tasks",
-            "status": tasks_resp.status_code,
-            "preview": tasks_resp.text[:500],
-        }), tasks_resp.status_code
-
-    result = []
-    try:
-        tasks = _extract_state(tasks_resp.json())
-    except Exception:
-        tasks = []
-
-    for task in tasks:
-        task_name = task.get("name") or task.get("_title")
-        if not task_name:
-            continue
-
-        entry = {
-            "name": task_name,
-            "type": task.get("type", "normal"),
-            "state": task.get("taskstate"),
-            "modules": [],
-        }
-
-        for mod in _load_modules(task_name, _session_id()):
-            mod_name = mod.get("name") or mod.get("_title")
-            if mod_name:
-                entry["modules"].append({
-                    "name": mod_name,
-                    "type": mod.get("type", "ProgMod"),
-                })
-
-        result.append(entry)
 
     return jsonify({"ok": True, "tasks": result})
 
 
-def _module_candidates(task, module):
-    """Return likely file-service paths for a RAPID module."""
-    return [
-        f"/fileservice/$HOME/{module}.mod",
-        f"/fileservice/$HOME/{module}.MOD",
-        f"/fileservice/$HOME/{task}/{module}.mod",
-        f"/fileservice/$HOME/{task}/{module}.MOD",
-        f"/fileservice/$HOME/{module}.sys",
-    ]
-
-
-def read_module_source(task, module, session_id):
-    """Read RAPID module source from the controller filesystem."""
-    for path in _module_candidates(task, module):
-        try:
-            resp = rws_request("GET", path, session_id)
-            _log(f"module {path} -> {resp.status_code} len={len(resp.content)}")
-            if resp.status_code < 400:
-                return {"content": resp.content, "path": path}
-        except RWSClientError:
-            raise
-        except Exception as exc:
-            _log(f"module {path} failed: {exc}")
-
-    raise FileNotFoundError(module)
+@rapid_bp.route("/rapid/symbol", methods=["GET"])
+def rapid_symbol():
+    """Return a live RAPID symbol/variable value from controller memory."""
+    task = request.args.get("task", "T_ROB1")
+    module = request.args.get("module", "")
+    symbol = request.args.get("symbol", "")
+    if not task or not symbol:
+        return jsonify({"error": "task and symbol are required"}), 400
+    try:
+        data = read_rapid_symbol(_session_id(), task=task, module=module, symbol=symbol)
+        return jsonify({"ok": True, **data})
+    except RobotServiceError as exc:
+        return jsonify({"error": exc.message, "status": exc.status}), exc.status
+    except RWSClientError as exc:
+        return jsonify({"error": str(exc)}), 502
 
 
 def _controller_file_path(file_service_path):
@@ -396,3 +318,24 @@ def save_module_content():
         "module": module,
         "detail": last_error,
     }), 502
+
+
+@rapid_bp.route("/rapid/push", methods=["POST"])
+def push_module_route():
+    """Upload editor content as a module, load it into a task, set PP to main."""
+    task = request.args.get("task", "")
+    module = request.args.get("module", "")
+    pp_main = request.args.get("pp", "main") == "main"
+    if not task or not module:
+        return jsonify({"error": "task and module are required"}), 400
+    content = request.get_data()
+    if not content:
+        return jsonify({"error": "module content is required"}), 400
+
+    try:
+        return jsonify(push_module(task, module, content, _session_id(), set_pp_main=pp_main))
+    except PushError as exc:
+        _log(f"push {task}/{module} failed at {exc.step}: {exc.message}")
+        return jsonify(exc.to_dict()), 409
+    except RWSClientError as exc:
+        return jsonify({"step": "connect", "error": str(exc)}), 502

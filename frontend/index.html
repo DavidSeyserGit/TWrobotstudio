@@ -29,6 +29,18 @@
           <button type="button" class="menu-item danger" id="btn-disconnect" role="menuitem">Disconnect</button>
         </div>
       </div>
+      <div class="exec-bar hidden" id="exec-bar" role="toolbar" aria-label="Robot execution controls">
+        <button id="btn-exec-start" class="exec-btn start" type="button" title="Start program (AUTO + Motors ON)">▶ Start</button>
+        <button id="btn-exec-stop" class="exec-btn stop" type="button" title="Stop program immediately">■ Stop</button>
+        <button id="btn-exec-pp" class="exec-btn" type="button" title="Reset Program Pointer to Main">⏮ PP</button>
+        <span class="exec-sep"></span>
+        <button id="btn-exec-motors" class="exec-btn motors" type="button" title="Toggle controller motors">Motors</button>
+        <label class="speed-ctrl" title="Controller speed override">
+          <span class="speed-label">Speed</span>
+          <input type="range" id="speed-slider" min="0" max="100" step="5" value="100" aria-label="Speed override">
+          <span class="speed-val" id="speed-val">—</span>
+        </label>
+      </div>
       <div class="topbar-right">
         <button id="btn-theme" class="icon-btn" title="Toggle dark mode">◐</button>
       </div>
@@ -44,6 +56,18 @@
         <div class="dialog-actions">
           <button type="button" class="tool-btn" id="btn-connect-cancel">Cancel</button>
           <button type="submit" class="tool-btn primary" id="btn-connect">Connect</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="dialog" id="start-dialog">
+      <form method="dialog" id="start-form">
+        <h2>Start robot execution?</h2>
+        <div class="dialog-summary" id="start-summary"></div>
+        <p class="dialog-warn">Verify the robot cell is clear and no one is inside the safety zone before starting.</p>
+        <div class="dialog-actions">
+          <button type="button" class="tool-btn" id="btn-start-cancel">Cancel</button>
+          <button type="submit" class="tool-btn start-confirm" id="btn-start-confirm">▶ Start Robot</button>
         </div>
       </form>
     </dialog>
@@ -95,6 +119,60 @@
             </div>
           </div>
         </div>
+        <section class="console-drawer collapsed" id="console-drawer" aria-label="Controller console">
+          <div class="console-bar">
+            <div class="console-tabs" role="tablist">
+              <button type="button" class="console-tab active" data-tab="elog" role="tab" aria-selected="true">
+                Event Log <span class="tab-badge hidden" id="elog-badge">0</span>
+              </button>
+              <button type="button" class="console-tab" data-tab="data" role="tab" aria-selected="false">Program Data</button>
+              <button type="button" class="console-tab" data-tab="io" role="tab" aria-selected="false">I/O Signals</button>
+            </div>
+            <div class="console-bar-actions">
+              <span class="console-meta" id="console-meta"></span>
+              <button type="button" class="icon-btn small" id="btn-console-refresh" title="Refresh active panel">↻</button>
+              <button type="button" class="icon-btn small" id="btn-console-toggle" title="Expand panel">▴</button>
+            </div>
+          </div>
+          <div class="console-body">
+            <div class="console-pane active" id="pane-elog" role="tabpanel">
+              <div class="console-toolbar">
+                <div class="seg-group" role="group" aria-label="Filter event log">
+                  <button type="button" class="seg-btn active" data-elog-filter="all">All</button>
+                  <button type="button" class="seg-btn" data-elog-filter="issues">Errors &amp; Warnings</button>
+                </div>
+                <input type="search" class="console-search" id="elog-search" placeholder="Filter events…">
+              </div>
+              <div class="console-scroll" id="elog-list"></div>
+            </div>
+
+            <div class="console-pane" id="pane-data" role="tabpanel">
+              <div class="console-toolbar">
+                <input type="search" class="console-search" id="data-filter" placeholder="Search PERS / VAR…">
+                <select class="console-select" id="data-module" title="Filter by module">
+                  <option value="">All modules</option>
+                </select>
+                <label class="console-check"><input type="checkbox" id="data-const"> CONST</label>
+                <button type="button" class="tool-btn sync-calib-btn" id="btn-sync-calib" title="Pull live tSpindle &amp; wEPS from the robot into CalibData.mod">Sync CalibData</button>
+              </div>
+              <div class="console-scroll" id="data-list"></div>
+            </div>
+
+            <div class="console-pane" id="pane-io" role="tabpanel">
+              <div class="console-toolbar">
+                <input type="search" class="console-search" id="io-filter" placeholder="Search I/O signals…">
+                <select class="console-select" id="io-type" title="Filter by signal type">
+                  <option value="">All types</option>
+                  <option value="DO">Digital Out (DO)</option>
+                  <option value="DI">Digital In (DI)</option>
+                  <option value="ANALOG">Analog (AI/AO)</option>
+                  <option value="GROUP">Group (GI/GO)</option>
+                </select>
+              </div>
+              <div class="console-scroll" id="io-list"></div>
+            </div>
+          </div>
+        </section>
       </main>
 
       <section class="sim-panel hidden" id="sim-panel" aria-label="Offline simulation">
@@ -248,6 +326,7 @@
     </div>
 
     <footer class="status-bar">
+      <button type="button" class="status-item status-pp hidden" id="status-pp" title="Click to jump to live Program Pointer"></button>
       <div class="status-item sync" id="status-sync"></div>
     </footer>
   </div>

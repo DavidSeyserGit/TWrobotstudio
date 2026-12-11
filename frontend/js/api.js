@@ -1,96 +1,67 @@
-/**
- * API client for the backend.
- *
- * The session id is persisted in localStorage so a page reload keeps the
- * backend session (and therefore the robot auth) alive.
- */
+/** API client for the Flask backend (persists X-Session-Id across reloads). */
 
 const STORAGE_KEY = "rws-session-id";
-
-function getSessionId() {
+const sessionId = (() => {
   let id = localStorage.getItem(STORAGE_KEY);
   if (!id) {
     id = Math.random().toString(36).slice(2);
     localStorage.setItem(STORAGE_KEY, id);
   }
   return id;
-}
+})();
 
 export function clearSessionId() {
   localStorage.removeItem(STORAGE_KEY);
 }
 
-const sessionId = getSessionId();
-const JSON_HEADERS = {
-  "Content-Type": "application/json",
-  "X-Session-Id": sessionId,
-};
+const enc = encodeURIComponent;
 
-async function request(method, path, body = null) {
-  const options = { method, headers: JSON_HEADERS };
-  if (body !== null) {
-    options.body = JSON.stringify(body);
+async function call(method, path, { json, text, raw = false } = {}) {
+  const headers = { "X-Session-Id": sessionId };
+  const opts = { method, headers };
+  if (json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(json);
+  } else if (text !== undefined) {
+    headers["Content-Type"] = "text/plain; charset=utf-8";
+    opts.body = text;
   }
-
-  const response = await fetch(path, options);
-  const text = await response.text();
-
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    data = { raw: text };
-  }
-
-  return { ok: response.ok, status: response.status, data };
-}
-
-async function requestText(method, path) {
-  const response = await fetch(path, { method, headers: JSON_HEADERS });
-  const text = await response.text();
-
+  const resp = await fetch(path, opts);
+  const body = await resp.text();
   let data = {};
-  if (!response.ok) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = { error: text || `HTTP ${response.status}` };
-    }
+  if (!raw || !resp.ok) {
+    try { data = JSON.parse(body); }
+    catch { data = raw ? { error: body || `HTTP ${resp.status}` } : { raw: body }; }
   }
-
-  return { ok: response.ok, status: response.status, data, text, headers: response.headers };
-}
-
-async function sendText(method, path, text) {
-  const headers = {
-    "Content-Type": "text/plain; charset=utf-8",
-    "X-Session-Id": sessionId,
-  };
-  const response = await fetch(path, { method, headers, body: text });
-  const responseText = await response.text();
-
-  let data;
-  try {
-    data = JSON.parse(responseText);
-  } catch {
-    data = { raw: responseText };
-  }
-
-  return { ok: response.ok, status: response.status, data };
+  return raw
+    ? { ok: resp.ok, status: resp.status, data, text: body, headers: resp.headers }
+    : { ok: resp.ok, status: resp.status, data };
 }
 
 export const api = {
-  me: () => request("GET", "/api/me"),
-  connect: (ip) => request("POST", "/api/connect", { ip }),
-  login: (username, password) => request("POST", "/api/login", { username, password }),
-  logout: () => request("POST", "/api/logout", {}),
-  tasks: () => request("GET", "/api/rapid/tasks"),
-  robotState: (task = "T_ROB1") => request("GET", `/api/robot/state?task=${encodeURIComponent(task)}`),
-  module: (task, module) => requestText("GET", `/api/rapid/module?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`),
-  sendModule: (task, module, content, ppMain = true) => sendText("POST", `/api/rapid/push?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}&pp=${ppMain ? "main" : "keep"}`, content),
-  saveModule: (task, module, content) => sendText("PUT", `/api/rapid/module?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`, content),
-  listDrafts: () => request("GET", "/api/drafts"),
-  draft: (task, module) => requestText("GET", `/api/draft?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`),
-  draftDiff: (task, module) => requestText("GET", `/api/draft/diff?task=${encodeURIComponent(task)}&module=${encodeURIComponent(module)}`),
-  getFile: (path) => request("GET", `/api/file?path=${encodeURIComponent(path)}`),
+  me: () => call("GET", "/api/me"),
+  connect: (ip) => call("POST", "/api/connect", { json: { ip } }),
+  login: (username, password) => call("POST", "/api/login", { json: { username, password } }),
+  logout: () => call("POST", "/api/logout", { json: {} }),
+  tasks: () => call("GET", "/api/rapid/tasks"),
+  robotState: (task = "T_ROB1") => call("GET", `/api/robot/state?task=${enc(task)}`),
+  robotPosition: (mechunit = "ROB_1") => call("GET", `/api/robot/position?mechunit=${enc(mechunit)}`),
+  robotElog: (limit = 40, domain = 0) => call("GET", `/api/robot/elog?domain=${enc(domain)}&limit=${enc(limit)}`),
+  robotStart: (task = "T_ROB1") => call("POST", "/api/robot/start", { json: { task } }),
+  robotStop: (task = "T_ROB1") => call("POST", "/api/robot/stop", { json: { task } }),
+  robotResetPP: (task = "T_ROB1") => call("POST", "/api/robot/resetpp", { json: { task } }),
+  robotSpeed: (speed, task = "T_ROB1") => call("POST", "/api/robot/speed", { json: { speed, task } }),
+  robotMotors: (state, task = "T_ROB1") => call("POST", "/api/robot/motors", { json: { state, task } }),
+  module: (task, module) => call("GET", `/api/rapid/module?task=${enc(task)}&module=${enc(module)}`, { raw: true }),
+  sendModule: (task, module, content, ppMain = true) =>
+    call("POST", `/api/rapid/push?task=${enc(task)}&module=${enc(module)}&pp=${ppMain ? "main" : "keep"}`, { text: content }),
+  rapidSymbols: (task = "T_ROB1", module = "", includeConst = false) =>
+    call("GET", `/api/rapid/symbols?task=${enc(task)}&module=${enc(module)}&const=${includeConst ? "1" : "0"}`),
+  writeRapidSymbol: (task, module, symbol, value) =>
+    call("POST", "/api/rapid/symbol", { json: { task, module, symbol, value } }),
+  robotCalibration: (task = "T_ROB1", module = "CalibData") =>
+    call("GET", `/api/robot/calibration?task=${enc(task)}&module=${enc(module)}`),
+  ioSignals: (type = "", q = "") => call("GET", `/api/io/signals?type=${enc(type)}&q=${enc(q)}`),
+  setIoSignal: (name, value) => call("POST", "/api/io/signal", { json: { name, value } }),
+  draft: (task, module) => call("GET", `/api/draft?task=${enc(task)}&module=${enc(module)}`, { raw: true }),
 };

@@ -1,64 +1,30 @@
-# Robot RWS Web UI
+# RWS Studio — ABB Robot Web UI, 3D Simulator & MCP Server
 
-A tiny browser-based UI for ABB Robot Web Services (RWS). Connect from macOS or Linux, authenticate with HTTP Digest Auth, and browse the robot controller filesystem.
+Browser-based control UI, offline 3D IRB 2400-16 kinematics & EPS stock-removal simulator, and official-SDK MCP server for ABB IRC5 controllers (Robot Web Services).
 
-## Project layout
+## Features
 
-```
-backend/            Python Flask proxy
-  app.py            Application factory
-  config.py         Configuration
-  state.py          In-memory session store
-  rws_client.py     Low-level RWS HTTP client
-  auth_service.py   Authentication logic
-  parsers.py        Response parsers
-  routes/           API blueprints (auth, system, rapid, files, drafts)
+- **RAPID Editor & Sync** — Monaco editor with RAPID syntax highlighting, side-by-side diff, local `.mod`/`.sys` editing with File System Access save, and guarded `Send to Robot` (upload + `loadmod` + PP to Main).
+- **Execution Bar & Live Line Tracking** — Start (with safety confirmation), immediate Stop, Reset PP to Main, Motors ON/OFF, 0–100% Speed Override slider, and live Program Pointer highlighting in the editor.
+- **Controller Console** — Collapsible bottom drawer with live **Event Log**, **Program Data** (`PERS`/`VAR` live inspector, inline edit, and 1-click **Sync CalibData**), and **I/O Signals** (with confirmed `DO` toggling).
+- **Offline 3D IRB 2400-16 Simulator** — Kinematics, wrist singularity/limit checks, live 6-axis EPS stock removal, and `Fraese_mit_FTS` head collision detection (works completely offline in browser or headless Node).
+- **MCP Server (`robot_mcp/`)** — 19 tools, 7 resources, and 2 prompts over `stdio` or `streamable-http`. See [robot_mcp/README.md](robot_mcp/README.md).
 
-frontend/           Browser UI + offline 3D IRB 2400-16 simulator
-  index.html
-  styles.css
-  js/
-    api.js          API client
-    ui.js           DOM helpers
-    app.js          Application logic
-    sim/            Offline 3D kinematics & stock-removal simulator
-
-robot_mcp/          Official-SDK MCP server (stdio & streamable-http)
-  server.py         FastMCP tools, resources & prompts
-  sim_runner.mjs    Headless Node runner for offline simulation
-  README.md         MCP client setup and tool reference
-
-AGENTS.md           Architecture and coding guidelines for agents
-```
-
-## Setup
+## Setup & Run
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python backend/app.py
 ```
 
-## Run
+Open `http://localhost:8080` (override with `PORT=9000`).
+
+## Tests
 
 ```bash
-python backend/app.py
+node --test tests/sim/
+.venv/bin/python -m unittest -v tests/test_mcp.py
 ```
 
-Then open `http://localhost:8080`. Use a different port with `PORT=9000 python backend/app.py`.
-
-## Usage
-
-1. Enter the robot controller IP (e.g. `192.168.125.1`).
-2. Click **Connect**.
-3. Log in with an RWS user (e.g. `Default User` / `robotics`).
-4. Browse the filesystem, click files to view/download.
-
-## Notes
-
-- The robot controller must have RWS enabled and reachable from this machine.
-- This app acts as a backend proxy so the browser can talk to the robot without CORS issues.
-- Authentication uses **HTTP Digest Auth** against the RWS `/rw/system` endpoint.
-- No credentials are stored; the digest auth object is kept only in the backend's in-memory session.
-
-See `AGENTS.md` for architecture guidelines when extending the project.
+See [AGENTS.md](AGENTS.md) for architecture and contribution guidelines.

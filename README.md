@@ -18,13 +18,30 @@ python3 -m venv .venv
 .venv/bin/python backend/app.py
 ```
 
-Open `http://localhost:8080` (override with `PORT=9000`).
+Open `http://localhost:8080` (override with `PORT=9000`). The server now binds to localhost by default; set `HOST=0.0.0.0` only on a trusted network.
+
+For the portable desktop launcher (no separate browser tab setup):
+
+```bash
+.venv/bin/python rws_studio.py
+```
+
+## Portable bundle & VMware ABB VC
+
+Build portable artifacts for macOS, Linux, and Windows with:
+
+```bash
+.venv/bin/pip install -r requirements-build.txt
+.venv/bin/python scripts/build_bundle.py
+```
+
+The app bundle does not include ABB's proprietary Windows VC or VM image. Each user needs a legally licensed VMware Windows image with ABB VC and license-server enrollment already configured. See [docs/BUNDLE.md](docs/BUNDLE.md) for build artifacts, VM setup, Apple Silicon caveats, and security notes.
 
 ## Tests
 
 ```bash
 node --test tests/sim/
-.venv/bin/python -m unittest -v tests/test_mcp.py
+.venv/bin/python -m unittest -v tests/test_mcp.py tests/test_vm.py
 ```
 
 See [AGENTS.md](AGENTS.md) for architecture and contribution guidelines.

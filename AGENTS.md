@@ -9,6 +9,8 @@ Browser-based control UI, offline 3D IRB 2400-16 simulator, and official-SDK MCP
 ```
 backend/
   app.py            Flask application factory; registers blueprints and serves frontend/
+  launcher.py       Localhost desktop launcher with opt-in VM lifecycle hooks
+  paths.py          Frozen-resource and per-user writable path resolution
   config.py         Configuration (env vars, defaults)
   state.py          In-memory session storage keyed by X-Session-Id
   rws_client.py     Low-level HTTP + Digest Auth client, form_post(), RWSActionError
@@ -21,6 +23,9 @@ backend/
   ws_bridge.py      RFC 6455 WebSocket & SSE push bridge for RWS /subscription
   draft_service.py  Local draft storage & pre-push module backups (.drafts/)
   sim_service.py    Python bridge to robot_mcp/sim_runner.mjs
+  vm_config.py      Per-user VMware/RWS settings and validation
+  vmware.py         Injectable vmrun discovery and headless lifecycle adapter
+  vm_service.py     VM status, RWS readiness, and launcher hooks
   routes/
     __init__.py     Shared session_id(), api_guard(), and blueprint exports
     auth.py         /api/connect, /api/login, /api/logout, /api/me
@@ -30,7 +35,12 @@ backend/
     drafts.py       /api/drafts, /api/draft, /api/draft/diff
     vc.py           /api/vc/{info,telemetry,opmode,safety,input,jog,model,timescale,reset,snapshot},
                     /api/robot/{subscription,ws,stream}
+    vm.py           loopback-only /api/vm/{status,config,start,stop}
 ```
+
+### Portable bundle (`packaging/`, `scripts/build_bundle.py`)
+
+`rws_studio.py` is the frozen entry point. `packaging/rws_studio.spec` includes the frontend, default programs, and platform-specific PyO3 binary. `scripts/build_bundle.py` builds and archives one OS/architecture per host; `.github/workflows/bundle.yml` uploads unsigned macOS/Linux/Windows artifacts. See `docs/BUNDLE.md` for licensed ABB VM prerequisites and distribution limits.
 
 ### Native Rust Virtual Controller (`irc5_vc/`)
 
@@ -76,6 +86,7 @@ frontend/
   index.html
   styles.css
   live3d.css        Live 3D view & Virtual IRC5 operator panel styles
+  vm.css            VMware setup and lifecycle dialog styles
   js/
     api.js          All fetch/WebSocket calls to /api/*
     ui.js           Tiny DOM helpers ($, escapeHtml, toast, bindMenu)
@@ -83,6 +94,7 @@ frontend/
     localStore.js   IndexedDB cache for local tabs across reloads
     editor.js       Monaco RAPID editor, diff view, fallback textarea, PP/sim decorations
     robotControl.js Connection dialog (+ Virtual IRC5), polling/push state, execution bar
+    vmControl.js    VMware ABB VC setup, headless start/stop, RWS handoff
     robotStream.js  RFC 6455 WebSocket + SSE client for live RWS /subscription push
     live3d.js       Live 3D robot & real-time stock carving + Virtual IRC5 panel/jogging
     robotSync.js    Controller save/push, pull, diff, drafts, background sync, CalibData sync
@@ -112,4 +124,4 @@ frontend/
 - **File size limit**: keep every source file <= 400 LOC; split cohesive responsibilities into focused modules rather than growing monoliths.
 - **Backend**: routes in `backend/routes/` using `api_guard()`; business logic in `backend/*_service.py` and `backend/rws_ops.py`; all robot HTTP traffic through `backend/rws_client.py` (all RWS POSTs use `form_post()` to satisfy IRC5 HTTP 415); parsing in `backend/parsers.py`; session state only in `backend/state.py`.
 - **Frontend**: API calls only in `js/api.js`; DOM helpers in `js/ui.js`; vanilla ES modules + CSS (no frameworks). Only `js/sim/viewer.js`, `js/sim/robotMesh.js`, and `js/sim/stockMesh.js` may import `three.js` so `node --test tests/sim/` runs offline in Node.
-- **Safety & secrets**: never expose raw tracebacks to the frontend; keep Digest auth credentials only in server-side memory; keep physical Start/Motors actions guarded and human-operated in the UI (not exposed to MCP).
+- **Safety & secrets**: never expose raw tracebacks to the frontend; keep Digest auth credentials only in server-side memory; keep physical Start/Motors actions guarded and human-operated in the UI (not exposed to MCP). VM configuration/lifecycle routes are loopback-only and must not be exposed through MCP. Frozen apps write drafts and VM settings to per-user directories, never into the application bundle.

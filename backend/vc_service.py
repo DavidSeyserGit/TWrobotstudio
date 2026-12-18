@@ -7,7 +7,9 @@ import sys
 import threading
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+from backend.paths import programs_dir, resource_root
+
+PROJECT_ROOT = resource_root()
 BACKEND_DIR = Path(__file__).resolve().parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
@@ -56,7 +58,7 @@ def get_vc(ip: str | None = None, model: str | None = None):
     with _LOCK:
         if _VC_INSTANCE is None:
             chosen = model or _model_from_ip(ip)
-            pdir = PROJECT_ROOT / "programs"
+            pdir = programs_dir()
             _VC_INSTANCE = mod.VirtualController(
                 model=chosen,
                 programs_dir=str(pdir) if pdir.is_dir() else None,
@@ -75,7 +77,7 @@ def reset_vc(model: str | None = None):
             except Exception:
                 pass
             _VC_INSTANCE = None
-        pdir = PROJECT_ROOT / "programs"
+        pdir = programs_dir()
         _VC_INSTANCE = mod.VirtualController(
             model=model or "IRB_2400_16",
             programs_dir=str(pdir) if pdir.is_dir() else None,
@@ -115,10 +117,11 @@ def dispatch_rws(method: str, path: str, ip: str | None = None, *, data=None, he
 
 
 def binary_size_kb() -> float | None:
-    for name in ("irc5_vc.so", "irc5_vc.pyd"):
-        p = BACKEND_DIR / name
-        if p.is_file():
-            return round(p.stat().st_size / 1024.0, 1)
+    for root in (BACKEND_DIR, PROJECT_ROOT):
+        for name in ("irc5_vc.so", "irc5_vc.pyd", "irc5_vc.dll"):
+            p = root / name
+            if p.is_file():
+                return round(p.stat().st_size / 1024.0, 1)
     return None
 
 

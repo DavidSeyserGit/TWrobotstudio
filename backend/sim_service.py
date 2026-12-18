@@ -5,8 +5,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from backend.config import PROJECT_ROOT
+from backend.paths import resource_root
 
+PROJECT_ROOT = resource_root()
 SIM_RUNNER = PROJECT_ROOT / "robot_mcp" / "sim_runner.mjs"
 
 

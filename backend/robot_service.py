@@ -2,9 +2,9 @@
 
 import difflib
 import logging
-from pathlib import Path
 import urllib.parse
 
+from backend.paths import programs_dir
 from backend.parsers import (
     CALIB_DECL_RE,
     extract_state,
@@ -16,7 +16,6 @@ from backend.rws_client import RWSActionError, RWSClientError, form_post, reques
 from backend.rws_ops import execution_state, fail_rws, rapid_mastership
 
 logger = logging.getLogger(__name__)
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _SCALAR_TYPES = {"num", "dnum", "bool", "string"}
 
 
@@ -303,7 +302,7 @@ def read_calibration_data(session_id="default", task="T_ROB1", module="CalibData
         template = read_module_source(task, module, session_id)["content"].decode("utf-8", errors="replace")
         origin = "controller"
     except FileNotFoundError:
-        local = PROJECT_ROOT / "programs" / "CalibData.mod"
+        local = programs_dir() / "CalibData.mod"
         template = local.read_text(encoding="utf-8") if local.is_file() else (
             "MODULE CalibData\n"
             "  PERS tooldata tSpindle := [TRUE,[[0,0,0],[1,0,0,0]],[1,[0,0,0],[1,0,0,0],0,0,0]];\n"

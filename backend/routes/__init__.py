@@ -40,5 +40,6 @@ from backend.routes.drafts import drafts_bp  # noqa: E402
 from backend.routes.rapid import rapid_bp  # noqa: E402
 from backend.routes.robot import robot_bp  # noqa: E402
 from backend.routes.vc import vc_bp  # noqa: E402
+from backend.routes.vm import vm_bp  # noqa: E402
 
-__all__ = ["auth_bp", "robot_bp", "rapid_bp", "drafts_bp", "vc_bp", "session_id", "api_guard"]
+__all__ = ["auth_bp", "robot_bp", "rapid_bp", "drafts_bp", "vc_bp", "vm_bp", "session_id", "api_guard"]

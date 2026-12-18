@@ -1,0 +1,70 @@
+.vm-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+
+.vm-intro,
+.vm-license-note {
+  color: var(--text-muted, #666);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.vm-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+  margin: 14px 0;
+}
+
+.vm-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.vm-grid input[type="text"],
+.vm-grid input[type="number"],
+.vm-grid select {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 8px;
+}
+
+.vm-wide { grid-column: 1 / -1; }
+
+.vm-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.vm-checks label {
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+}
+
+.vm-status {
+  padding: 9px 11px;
+  border: 1px solid var(--border-color, #ccc);
+  border-radius: 6px;
+  font-family: var(--mono-font, monospace);
+  font-size: 12px;
+}
+
+.vm-status[data-state="running"] { border-color: #2e7d32; }
+.vm-status[data-state="missing"],
+.vm-status[data-state="unavailable"] { border-color: #b26a00; }
+
+.vm-actions {
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+@media (max-width: 560px) {
+  .vm-grid { grid-template-columns: 1fr; }
+  .vm-wide { grid-column: auto; }
+}

@@ -15,6 +15,7 @@ import { createRobotSync } from "./robotSync.js";
 import { createSidebar } from "./sidebar.js";
 import { createSimBridge } from "./simBridge.js";
 import { createWorkspaceManager } from "./workspace.js";
+import { createVmControl } from "./vmControl.js";
 
 const LOCAL_TASK = "Local";
 const THEME_KEY = "rws-theme";
@@ -22,7 +23,7 @@ const SYNC_POLL_MS = 10000;
 
 const openTabs = new Map();
 let activeTab = null, lastPpKey = "", robotTasks = [], syncPollTimer = null;
-let editor = null, robot = null, robotStream = null, live3d = null, workspace = null, sidebar = null, simBridge = null, robotSync = null, consolePanel = null;
+let editor = null, robot = null, robotStream = null, live3d = null, workspace = null, sidebar = null, simBridge = null, robotSync = null, consolePanel = null, vmControl = null;
 
 const activeTabObj = () => (activeTab ? openTabs.get(activeTab) : null);
 const activeContent = () => activeTabObj()?.content ?? "";
@@ -271,6 +272,13 @@ function init() {
     onStateChange: updateLivePpHighlight, onJumpToPP: jumpToLivePP,
     onErrorRefreshElog: () => consolePanel?.refreshElog({ openIfError: true }),
   });
+  vmControl = createVmControl({
+    onConnect: (endpoint) => {
+      $("robot-ip").value = endpoint;
+      robot.openConnectDialog();
+      toast("VM is ready. Enter the ABB controller credentials.", { type: "info" });
+    },
+  });
   live3d = createLive3dController({
     isVirtual: () => robot.isVirtual(),
     isDark: isDarkTheme,
@@ -333,7 +341,7 @@ function init() {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (activeTab) robotSync.saveTab(activeTab, { force: true }); }
   });
 
-  robot.init(); workspace.init();
+  robot.init(); vmControl.init(); workspace.init();
   sidebar.renderTaskTree([]); sidebar.renderLocalList();
   editor.init(); workspace.restore(); robot.restoreSession();
 }

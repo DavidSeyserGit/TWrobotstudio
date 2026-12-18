@@ -1,0 +1,42 @@
+name: Portable bundle
+
+on:
+  push:
+    branches:
+      - main
+      - "t3/**"
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            label: macos-x86_64
+          - os: macos-15-arm64
+            label: macos-arm64
+          - os: ubuntu-22.04
+            label: linux-x86_64
+          - os: windows-latest
+            label: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install build dependencies
+        run: python -m pip install -r requirements-build.txt
+      - name: Test VM and path layer
+        run: python -m unittest -v tests/test_vm.py
+      - name: Build portable application
+        run: python scripts/build_bundle.py
+      - name: Upload unsigned artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RWSStudio-${{ matrix.label }}
+          path: dist/RWSStudio-*
+          if-no-files-found: error

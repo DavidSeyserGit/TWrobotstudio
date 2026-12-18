@@ -10,6 +10,10 @@ const sessionId = (() => {
   return id;
 })();
 
+export function getSessionId() {
+  return sessionId;
+}
+
 export function clearSessionId() {
   localStorage.removeItem(STORAGE_KEY);
 }
@@ -64,4 +68,30 @@ export const api = {
   ioSignals: (type = "", q = "") => call("GET", `/api/io/signals?type=${enc(type)}&q=${enc(q)}`),
   setIoSignal: (name, value) => call("POST", "/api/io/signal", { json: { name, value } }),
   draft: (task, module) => call("GET", `/api/draft?task=${enc(task)}&module=${enc(module)}`, { raw: true }),
+  vcInfo: () => call("GET", "/api/vc/info"),
+  vcTelemetry: () => call("GET", "/api/vc/telemetry"),
+  vcOpmode: (mode) => call("POST", "/api/vc/opmode", { json: { mode } }),
+  vcSafety: (state) => call("POST", "/api/vc/safety", { json: { state } }),
+  vcInput: (name, value) => call("POST", "/api/vc/input", { json: { name, value } }),
+  vcJog: (mode, deltas) => call("POST", "/api/vc/jog", { json: { mode, deltas } }),
+  vcModel: (model) => call("POST", "/api/vc/model", { json: { model } }),
+  vcTimeScale: (scale) => call("POST", "/api/vc/timescale", { json: { scale } }),
+  vcReset: (model) => call("POST", "/api/vc/reset", { json: model ? { model } : {} }),
+  vcSnapshotUrl: () => `/api/vc/snapshot`,
+  async vcExportSnapshot() {
+    const resp = await fetch("/api/vc/snapshot", { headers: { "X-Session-Id": sessionId } });
+    return resp.ok ? { ok: true, blob: await resp.blob() } : { ok: false, status: resp.status };
+  },
+  async vcImportSnapshot(buffer) {
+    const resp = await fetch("/api/vc/snapshot", {
+      method: "POST",
+      headers: { "X-Session-Id": sessionId, "Content-Type": "application/octet-stream" },
+      body: buffer,
+    });
+    let data = {};
+    try { data = await resp.json(); } catch { /* ignore */ }
+    return { ok: resp.ok, status: resp.status, data };
+  },
+  robotWsUrl: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/robot/ws?sid=${enc(sessionId)}`,
+  robotStreamUrl: () => `/api/robot/stream?sid=${enc(sessionId)}`,
 };

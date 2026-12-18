@@ -17,6 +17,8 @@ backend/
   parsers.py        RWS response parsers + shared RAPID declaration scanners
   control_service.py Execution control (start/stop/PP/speed/motors), position, elog, I/O, files
   robot_service.py  RAPID tasks, module read/diff/push, symbols, and CalibData sync
+  vc_service.py     PyO3 Rust IRC5 virtual controller manager & in-process RWS adapter
+  ws_bridge.py      RFC 6455 WebSocket & SSE push bridge for RWS /subscription
   draft_service.py  Local draft storage & pre-push module backups (.drafts/)
   sim_service.py    Python bridge to robot_mcp/sim_runner.mjs
   routes/
@@ -26,6 +28,34 @@ backend/
                     /api/io/{signals,signal}, /api/files, /api/file
     rapid.py        /api/rapid/{tasks,module,push,symbols,symbol}
     drafts.py       /api/drafts, /api/draft, /api/draft/diff
+    vc.py           /api/vc/{info,telemetry,opmode,safety,input,jog,model,timescale,reset,snapshot},
+                    /api/robot/{subscription,ws,stream}
+```
+
+### Native Rust Virtual Controller (`irc5_vc/`)
+
+```
+irc5_vc/            Compact (~600 KB stripped) PyO3 Rust ABB IRC5 Virtual Controller
+  Cargo.toml        opt-level="z", LTO, strip=true; only pyo3 + flate2 (DEFLATE .irc5vc)
+  src/
+    lib.rs          PyO3 VirtualController class + 40 Hz real-time tick thread
+    math.rs         Vector / ABB quaternion / SE(3) pose math
+    kinematics.rs   6 ABB robot models (IRB 2400-16..6700) + analytical 6-axis FK/IK
+    rapid_ast.rs    RAPID AST types
+    rapid_val.rs    RAPID runtime values, record schemas, literal parser/formatter
+    rapid_lexer.rs  Tolerant RAPID tokenizer
+    rapid_parser.rs Full RAPID module/routine/statement/expression parser
+    rapid_builtins.rs Standard RAPID constants, operators, and functions
+    motion.rs       Real-time MoveJ/L/C/AbsJ/WaitTime interpolator + Manual Jog
+    runtime.rs      Step-by-step live RAPID VM call stack & PP tracker
+    runtime_eval.rs Expression & synchronous FUNC evaluator + lvalue assignment
+    runtime_call.rs Procedure dispatch, I/O, TPWrite, WaitDI/Until, motion commands
+    state.rs        Controller state, 40 Hz tick, Event Log, I/O, virtual $HOME FS
+    snapshot.rs     DEFLATE-compressed .irc5vc snapshot export/import & telemetry JSON
+    subs.rs         IRC5 RWS /subscription event hub with Condvar push wakeups
+    rws.rs          IRC5 RWS 1.0 HTTP router (panel, execution, I/O, elog, subscriptions)
+    rws_rapid.rs    RWS task, module, symbol, motionsystem, and fileservice handlers
+    json_util.rs    Zero-dependency JSON encoder/parser + RWS HAL helpers
 ```
 
 ### MCP Server (`robot_mcp/`)
@@ -45,13 +75,16 @@ robot_mcp/
 frontend/
   index.html
   styles.css
+  live3d.css        Live 3D view & Virtual IRC5 operator panel styles
   js/
-    api.js          All fetch calls to /api/*
+    api.js          All fetch/WebSocket calls to /api/*
     ui.js           Tiny DOM helpers ($, escapeHtml, toast, bindMenu)
     localFiles.js   Open/save local RAPID files on disk (File System Access API + fallback)
     localStore.js   IndexedDB cache for local tabs across reloads
     editor.js       Monaco RAPID editor, diff view, fallback textarea, PP/sim decorations
-    robotControl.js Connection dialog, adaptive state polling, status pill, execution bar
+    robotControl.js Connection dialog (+ Virtual IRC5), polling/push state, execution bar
+    robotStream.js  RFC 6455 WebSocket + SSE client for live RWS /subscription push
+    live3d.js       Live 3D robot & real-time stock carving + Virtual IRC5 panel/jogging
     robotSync.js    Controller save/push, pull, diff, drafts, background sync, CalibData sync
     sidebar.js      Left sidebar trees (local files + connected robot tasks/modules)
     workspace.js    Local file open/reload/save, drag-and-drop, IndexedDB workspace restore

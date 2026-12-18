@@ -8,7 +8,9 @@ import { api } from "./api.js";
 import { $, bindMenu, toast } from "./ui.js";
 import { createConsolePanel } from "./consolePanel.js";
 import { createEditorController } from "./editor.js";
+import { createLive3dController } from "./live3d.js";
 import { createRobotControl } from "./robotControl.js";
+import { createRobotStream } from "./robotStream.js";
 import { createRobotSync } from "./robotSync.js";
 import { createSidebar } from "./sidebar.js";
 import { createSimBridge } from "./simBridge.js";
@@ -20,7 +22,7 @@ const SYNC_POLL_MS = 10000;
 
 const openTabs = new Map();
 let activeTab = null, lastPpKey = "", robotTasks = [], syncPollTimer = null;
-let editor = null, robot = null, workspace = null, sidebar = null, simBridge = null, robotSync = null, consolePanel = null;
+let editor = null, robot = null, robotStream = null, live3d = null, workspace = null, sidebar = null, simBridge = null, robotSync = null, consolePanel = null;
 
 const activeTabObj = () => (activeTab ? openTabs.get(activeTab) : null);
 const activeContent = () => activeTabObj()?.content ?? "";
@@ -43,6 +45,7 @@ function applyTheme(theme, save) {
   btn.title = dark ? "Use light mode" : "Use dark mode";
   editor?.setTheme(dark);
   simBridge?.setTheme(dark);
+  live3d?.setTheme(dark);
 }
 
 // ---- Live PP Line Tracking --------------------------------------------------
@@ -70,6 +73,7 @@ async function jumpToLivePP() {
   const st = robot?.getState(), pp = st?.pp;
   if (!pp?.module) return;
   if (simBridge?.isOpen()) simBridge.setOpen(false);
+  if (live3d?.isOpen()) live3d.setOpen(false);
   const lower = pp.module.toLowerCase();
   const tabId = Array.from(openTabs.keys()).find((k) => !openTabs.get(k).local && openTabs.get(k).module.toLowerCase() === lower)
     || Array.from(openTabs.keys()).find((k) => openTabs.get(k).module.toLowerCase() === lower);
@@ -236,21 +240,43 @@ function init() {
     onChange: onEditorChanged, onReady: updateLivePpHighlight,
     onStatus: setSyncStatus, onDiffChange: () => updateActionButtons(),
   });
+  robotStream = createRobotStream({
+    onStatePatch: (patch) => {
+      robot.patchState(patch);
+      live3d?.syncPanelState({ opmode: patch.opmode, ctrlstate: patch.controller });
+    },
+    onMotion: (d) => live3d?.onMotion(d),
+    onTpWrite: (text, init) => live3d?.onTpWrite(text, init),
+    onElog: () => consolePanel?.refreshActive(),
+    onIo: () => consolePanel?.refreshActive(),
+    onStatus: (mode) => live3d?.setStreamStatus(mode),
+  });
   robot = createRobotControl({
     getTask: () => targetTaskFor("MainModule"),
+    isStreamLive: () => robotStream?.isLive(),
     onConnect: () => {
       clearInterval(syncPollTimer);
       syncPollTimer = setInterval(() => robotSync.syncOpenTabs(), SYNC_POLL_MS);
       updateActionButtons(); consolePanel?.onConnectionChange(true); loadTasks();
+      robotStream.start();
     },
     onDisconnect: ({ expired }) => {
       clearInterval(syncPollTimer); syncPollTimer = null;
+      robotStream.stop();
+      if (live3d?.isOpen()) live3d.setOpen(false);
       robotTasks = []; lastPpKey = "";
       updateLivePpHighlight(); updateActionButtons(); consolePanel?.onConnectionChange(false);
       if (!expired) { setSyncStatus(""); sidebar.renderTaskTree([]); closeRobotTabs(); }
     },
     onStateChange: updateLivePpHighlight, onJumpToPP: jumpToLivePP,
     onErrorRefreshElog: () => consolePanel?.refreshElog({ openIfError: true }),
+  });
+  live3d = createLive3dController({
+    isVirtual: () => robot.isVirtual(),
+    isDark: isDarkTheme,
+    onClose: () => { editor.ensure(); editor.layout(); updateLivePpHighlight(); },
+    onStateUpdated: () => robot.pollState(),
+    onReloadModules: () => { loadTasks(); robot.pollState(); },
   });
   sidebar = createSidebar({
     openTabs, getActiveTabId: () => activeTab, isConnected: () => robot.isConnected(), getTasks: () => robotTasks,
@@ -300,7 +326,8 @@ function init() {
     const t = activeTabObj();
     if (t?.dirty && confirm("Discard local editor changes?")) applySyncedContent(activeTab, t.lastSyncedContent);
   });
-  $("btn-simulate").addEventListener("click", () => simBridge.toggle());
+  $("btn-simulate").addEventListener("click", () => { if (live3d?.isOpen()) live3d.setOpen(false); simBridge.toggle(); });
+  $("btn-live-3d").addEventListener("click", () => { if (simBridge?.isOpen()) simBridge.setOpen(false); live3d.toggle(); });
   $("status-pp").addEventListener("click", jumpToLivePP);
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (activeTab) robotSync.saveTab(activeTab, { force: true }); }

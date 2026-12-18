@@ -22,7 +22,7 @@ def api_guard(*, auth=True, conflict_on_error=False):
                 return jsonify({"error": "not connected"}), 401
             try:
                 return fn(sid, *args, **kwargs)
-            except ValueError as exc:
+            except (ValueError, RuntimeError) as exc:
                 return jsonify({"error": str(exc)}), 400
             except FileNotFoundError as exc:
                 return jsonify({"error": f"{exc} not found"}), 404
@@ -39,5 +39,6 @@ from backend.routes.auth import auth_bp  # noqa: E402
 from backend.routes.drafts import drafts_bp  # noqa: E402
 from backend.routes.rapid import rapid_bp  # noqa: E402
 from backend.routes.robot import robot_bp  # noqa: E402
+from backend.routes.vc import vc_bp  # noqa: E402
 
-__all__ = ["auth_bp", "robot_bp", "rapid_bp", "drafts_bp", "session_id", "api_guard"]
+__all__ = ["auth_bp", "robot_bp", "rapid_bp", "drafts_bp", "vc_bp", "session_id", "api_guard"]

@@ -50,10 +50,12 @@ export class StockSimulation {
     const stockInv = poseInv(this.config.frame || IDENTITY_POSE);
     const R = matFromQ(stockInv.q), tp = stockInv.p;
     this.stockRot = R;
+    this.stockOffset = tp;
     this.samples = samples;
     this.headProbes = (this.config.spindleRadius || 0) > 0 && mountedSeg
       ? buildSideMountProbes(mountedSeg.tool, this.config) : null;
     const localUp = cutterAxisUpLocal(this.config.cutterAxis || "+Z");
+    this.localUp = localUp;
 
     let minCutZ = Infinity, cutMinX = Infinity, cutMaxX = -Infinity, cutMinY = Infinity, cutMaxY = -Infinity;
     for (let i = 0; i < n; i++) {
@@ -334,6 +336,40 @@ export class StockSimulation {
       totalMm3, rapidCells: this.rapidCells, rapidSample: this.rapidSample,
       collisionCells: this.collisionCells, collisionSample: this.collisionSample, sampleIdx: this.currentSample,
     };
+  }
+
+  stampWorldSegment(p0, q0, p1, q1, isRapid = false) {
+    const dirty = { ix0: this.nx, ix1: -1, iy0: this.ny, iy1: -1 };
+    const R = this.stockRot, tp = this.stockOffset, up = this.localUp;
+    const toP = (p) => [
+      R[0][0] * p[0] + R[0][1] * p[1] + R[0][2] * p[2] + tp[0],
+      R[1][0] * p[0] + R[1][1] * p[1] + R[1][2] * p[2] + tp[1],
+      R[2][0] * p[0] + R[2][1] * p[1] + R[2][2] * p[2] + tp[2],
+    ];
+    const toA = (q) => {
+      const wa = qrot(q, up);
+      const lx = R[0][0] * wa[0] + R[0][1] * wa[1] + R[0][2] * wa[2];
+      const ly = R[1][0] * wa[0] + R[1][1] * wa[1] + R[1][2] * wa[2];
+      const lz = R[2][0] * wa[0] + R[2][1] * wa[1] + R[2][2] * wa[2];
+      const al = Math.hypot(lx, ly, lz) || 1;
+      return [lx / al, ly / al, lz / al];
+    };
+    const [x0, y0, z0] = toP(p0), [x1, y1, z1] = toP(p1);
+    const [ax0, ay0, az0] = toA(q0), [ax1, ay1, az1] = toA(q1);
+    const stepLen = Math.max(0.6, Math.min(this.dx, this.dy) * 0.65);
+    const dist = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+    const sub = Math.min(48, Math.max(1, Math.ceil(dist / stepLen)));
+    for (let k = 1; k <= sub; k++) {
+      const u = k / sub, lx = ax0 + (ax1 - ax0) * u, ly = ay0 + (ay1 - ay0) * u, lz = az0 + (az1 - az0) * u;
+      const al = Math.hypot(lx, ly, lz) || 1;
+      this._stampPose(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, z0 + (z1 - z0) * u, lx / al, ly / al, lz / al, isRapid, ++this.currentSample, dirty, false);
+    }
+    return dirty.ix0 <= dirty.ix1 && dirty.iy0 <= dirty.iy1 ? dirty : null;
+  }
+
+  resetStock() {
+    this._resetState();
+    return { ix0: 0, ix1: this.nx - 1, iy0: 0, iy1: this.ny - 1 };
   }
 
   dispose() { this.checkpoints.clear(); }

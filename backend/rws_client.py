@@ -8,6 +8,7 @@ import urllib3
 from backend.config import Config
 from backend.parsers import parse_rws_status
 from backend.state import get_session
+from backend.vc_service import dispatch_rws, is_virtual_ip
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -59,12 +60,18 @@ def base_url(session_id="default"):
 
 
 def request(method, path, session_id="default", **kwargs):
-    """Send an RWS request (retries once on 401 to refresh stale Digest nonces)."""
-    url = base_url(session_id)
-    if not url:
-        raise RWSClientError("no robot IP configured")
-
+    """Send an RWS request (dispatches in-process to Rust irc5_vc for `virtual` IPs)."""
     sess = get_session(session_id)
+    ip = sess.get("ip")
+    if not ip:
+        raise RWSClientError("no robot IP configured")
+    if is_virtual_ip(ip):
+        try:
+            return dispatch_rws(method, path, ip=ip, data=kwargs.get("data"), headers=kwargs.get("headers"))
+        except Exception as exc:
+            raise RWSClientError(str(exc)) from exc
+
+    url = base_url(session_id)
     full_url = f"{url}{path}"
     client = sess.get("session") or requests.Session()
     timeout = kwargs.pop("timeout", Config.RWS_DEFAULT_TIMEOUT)

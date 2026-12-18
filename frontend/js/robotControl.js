@@ -17,6 +17,7 @@ export function formatPp(pp) {
 
 export function createRobotControl({
   getTask,
+  isStreamLive,
   onConnect,
   onDisconnect,
   onStateChange,
@@ -26,6 +27,8 @@ export function createRobotControl({
   let connected = false, robotIp = "", robotState = null;
   let execBusy = false, speedDragging = false, pollTimer = null;
 
+  const isVirtual = () => /^virtual($|:|\/)/i.test(robotIp);
+
   function stopPolling() {
     clearTimeout(pollTimer);
     pollTimer = null;
@@ -34,7 +37,16 @@ export function createRobotControl({
   function scheduleNextPoll() {
     if (!connected) return;
     stopPolling();
-    pollTimer = setTimeout(pollState, robotState?.execution === "running" ? STATE_POLL_RUN_MS : STATE_POLL_IDLE_MS);
+    const ms = isStreamLive?.() ? 15000 : (robotState?.execution === "running" ? STATE_POLL_RUN_MS : STATE_POLL_IDLE_MS);
+    pollTimer = setTimeout(pollState, ms);
+  }
+
+  function patchState(patch) {
+    if (!connected || !patch) return;
+    robotState = { ...(robotState || { reachable: true }), ...patch };
+    renderPill();
+    renderExecBar();
+    onStateChange?.(robotState);
   }
 
   function applyState(state) {
@@ -80,28 +92,31 @@ export function createRobotControl({
     pollState();
   }
 
-  async function onConnectSubmit(event) {
-    event.preventDefault();
-    const ip = $("robot-ip").value.trim();
+  async function connectWith(ip, user, pwd) {
     const showError = (msg) => { $("connect-error").textContent = msg; $("connect-error").classList.remove("hidden"); };
     if (!ip) return showError("Enter the robot's IP address.");
 
-    const btn = $("btn-connect");
-    btn.disabled = true;
+    const btn = $("btn-connect"), vbtn = $("btn-connect-virtual");
+    btn.disabled = true; if (vbtn) vbtn.disabled = true;
     btn.textContent = "Connecting…";
     try {
       const res = await api.connect(ip);
       if (!res.ok) return showError(res.data.error || `Could not reach ${ip} (HTTP ${res.status})`);
-      const loginRes = await api.login($("username").value, $("password").value);
+      const loginRes = await api.login(user, pwd);
       if (!loginRes.ok || !loginRes.data.ok) return showError(loginRes.data.error || `Login failed (HTTP ${loginRes.status})`);
       $("connect-dialog").close();
       try { localStorage.setItem(LAST_IP_KEY, ip); } catch { /* storage blocked */ }
       onAuthenticated(ip);
-      toast(`Connected to ${ip}`, { type: "ok" });
+      toast(isVirtual() ? "Connected to native Rust Virtual IRC5" : `Connected to ${ip}`, { type: "ok" });
     } finally {
-      btn.disabled = false;
+      btn.disabled = false; if (vbtn) vbtn.disabled = false;
       btn.textContent = "Connect";
     }
+  }
+
+  function onConnectSubmit(event) {
+    event.preventDefault();
+    connectWith($("robot-ip").value.trim(), $("username").value, $("password").value);
   }
 
   async function restoreSession() {
@@ -251,6 +266,7 @@ export function createRobotControl({
 
   function init() {
     $("connect-form").addEventListener("submit", onConnectSubmit);
+    $("btn-connect-virtual")?.addEventListener("click", () => connectWith("virtual", "Default User", "robotics"));
     $("btn-connect-cancel").addEventListener("click", () => $("connect-dialog").close());
     bindMenu($("robot-pill"), $("robot-menu"), {
       onOpen: () => (connected ? true : (openConnectDialog(), false)),
@@ -283,8 +299,10 @@ export function createRobotControl({
     restoreSession,
     openConnectDialog,
     pollState,
+    patchState,
     disconnect,
     isConnected: () => connected,
+    isVirtual,
     getIp: () => robotIp,
     getState: () => robotState,
   };

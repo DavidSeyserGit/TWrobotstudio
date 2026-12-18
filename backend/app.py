@@ -11,12 +11,12 @@ if str(PROJECT_ROOT) not in sys.path:
 from flask import Flask, request, send_from_directory
 
 from backend.config import Config
-from backend.routes import auth_bp, drafts_bp, rapid_bp, robot_bp
+from backend.routes import auth_bp, drafts_bp, rapid_bp, robot_bp, vc_bp
 
 
 def create_app():
     app = Flask(__name__, static_folder="../frontend", static_url_path="")
-    for bp in (auth_bp, robot_bp, rapid_bp, drafts_bp):
+    for bp in (auth_bp, robot_bp, rapid_bp, drafts_bp, vc_bp):
         app.register_blueprint(bp)
 
     @app.after_request

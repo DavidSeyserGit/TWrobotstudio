@@ -50,3 +50,9 @@ Thumbs.db
 # Tool caches
 .cache/
 .parcel-cache/
+
+# Rust virtual controller build artifacts
+irc5_vc/target/
+backend/irc5_vc.so
+backend/irc5_vc.pyd
+.vc_data/

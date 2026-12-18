@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RWS Studio</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="live3d.css">
   <script type="importmap">
     {
       "imports": {
@@ -40,6 +41,8 @@
           <input type="range" id="speed-slider" min="0" max="100" step="5" value="100" aria-label="Speed override">
           <span class="speed-val" id="speed-val">—</span>
         </label>
+        <span class="exec-sep"></span>
+        <button id="btn-live-3d" class="exec-btn live3d" type="button" title="Live 3D robot view &amp; Virtual IRC5 panel">Live 3D</button>
       </div>
       <div class="topbar-right">
         <button id="btn-theme" class="icon-btn" title="Toggle dark mode">◐</button>
@@ -57,6 +60,8 @@
           <button type="button" class="tool-btn" id="btn-connect-cancel">Cancel</button>
           <button type="submit" class="tool-btn primary" id="btn-connect">Connect</button>
         </div>
+        <div class="dialog-divider">or run locally</div>
+        <button type="button" class="tool-btn btn-virtual" id="btn-connect-virtual">⚡ Connect to Virtual IRC5</button>
       </form>
     </dialog>
 
@@ -323,6 +328,7 @@
           </div>
         </div>
       </section>
+      <section class="live3d-panel hidden" id="live3d-panel" aria-label="Live 3D Virtual Controller"></section>
     </div>
 
     <footer class="status-bar">

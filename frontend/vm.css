@@ -1,0 +1,194 @@
+.vm-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+
+.vm-intro,
+.vm-license-note {
+  color: var(--text-muted, #666);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.vm-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+  margin: 14px 0;
+}
+
+.vm-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.vm-grid input[type="text"],
+.vm-grid input[type="number"],
+.vm-grid select {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 8px;
+}
+
+.vm-wide { grid-column: 1 / -1; }
+
+.vm-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.vm-input-row input { flex: 1; }
+
+.vm-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.vm-checks label {
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+}
+
+.vm-status {
+  padding: 9px 11px;
+  border: 1px solid var(--border-color, #ccc);
+  border-radius: 6px;
+  font-family: var(--mono-font, monospace);
+  font-size: 12px;
+}
+
+.vm-status[data-state="running"] { border-color: #2e7d32; }
+.vm-status[data-state="missing"],
+.vm-status[data-state="unavailable"] { border-color: #b26a00; }
+
+.vm-diag {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.vm-diag-item {
+  padding: 7px 9px;
+  border: 1px solid var(--border-color, #ccc);
+  border-left-width: 3px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.vm-diag-item[data-status="ok"] { border-left-color: #2e7d32; }
+.vm-diag-item[data-status="warn"] { border-left-color: #b26a00; }
+.vm-diag-item[data-status="fail"] { border-left-color: #c62828; }
+.vm-diag-item[data-status="skip"] { border-left-color: #78909c; }
+
+.vm-diag-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.vm-diag-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: var(--mono-font, monospace);
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(120, 144, 156, 0.16);
+}
+
+.vm-diag-badge[data-status="ok"] { background: rgba(46, 125, 50, 0.16); color: #2e7d32; }
+.vm-diag-badge[data-status="warn"] { background: rgba(178, 106, 0, 0.16); color: #b26a00; }
+.vm-diag-badge[data-status="fail"] { background: rgba(198, 40, 40, 0.16); color: #c62828; }
+
+.vm-diag-detail { margin-top: 3px; }
+.vm-diag-hint {
+  margin-top: 3px;
+  color: var(--text-muted, #666);
+  font-size: 11px;
+}
+
+.vm-actions {
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.discover-box {
+  margin: 8px 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color, #ccc);
+  border-radius: 4px;
+}
+
+.discover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted, #666);
+}
+
+.discover-scan-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.discover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 155px;
+  overflow-y: auto;
+}
+
+.discover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color, #ccc);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.discover-row:hover { border-color: var(--primary, #2563eb); }
+.discover-main { min-width: 0; flex: 1; }
+.discover-title { font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.discover-sub {
+  font-size: 11px;
+  font-family: var(--mono-font, monospace);
+  color: var(--text-muted, #666);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.discover-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: var(--mono-font, monospace);
+  font-size: 10px;
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.discover-empty {
+  font-size: 11px;
+  color: var(--text-muted, #666);
+  padding: 2px 0;
+}
+
+@media (max-width: 560px) {
+  .vm-grid { grid-template-columns: 1fr; }
+  .vm-wide { grid-column: auto; }
+}

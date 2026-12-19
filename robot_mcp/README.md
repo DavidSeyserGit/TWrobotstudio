@@ -67,10 +67,12 @@ Endpoint: `http://127.0.0.1:8081/mcp`.
 - `robot_get_position` — Live joint angles (`J1..J6`) and Cartesian TCP pose (`x, y, z, q1..q4`).
 - `robot_read_elog` — Recent controller event log entries (syntax errors, motion stops, warnings).
 
-### RAPID modules, symbols & files
+### RAPID modules, symbols, I/O & files
 - `robot_list_tasks` — List RAPID tasks and their loaded program/system modules.
 - `robot_read_module` — Read a RAPID module's source from the controller.
 - `robot_read_symbol` — Read a live RAPID variable / `PERS` / `CONST` value (e.g. `tSpindle`, `wEPS`, `nHalfCorr`).
+- `robot_list_symbols` — List module-level RAPID `PERS`/`VAR` symbols and their live values in a task/module.
+- `robot_list_io` — List controller I/O signals (`DI`, `DO`, `AI`, `AO`, `GI`, `GO`) with live values and simulation state.
 - `robot_list_files` — List controller files/directories under `$HOME` (or subdirectory).
 - `robot_read_file` — Read a text file from the controller filesystem.
 

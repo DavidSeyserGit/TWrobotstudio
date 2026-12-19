@@ -4,7 +4,6 @@
 import sys
 from pathlib import Path
 
-# Allow running `python backend/app.py` directly.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -12,17 +11,17 @@ if str(PROJECT_ROOT) not in sys.path:
 from flask import Flask, request, send_from_directory
 
 from backend.config import Config
-from backend.routes import auth_bp, system_bp, files_bp, rapid_bp, drafts_bp
+from backend.paths import resource_root
+from backend.routes import auth_bp, drafts_bp, rapid_bp, robot_bp, vc_bp, vm_bp
+
+
+FRONTEND_DIR = resource_root() / "frontend"
 
 
 def create_app():
-    app = Flask(__name__, static_folder="../frontend", static_url_path="")
-
-    app.register_blueprint(auth_bp)
-    app.register_blueprint(system_bp)
-    app.register_blueprint(files_bp)
-    app.register_blueprint(rapid_bp)
-    app.register_blueprint(drafts_bp)
+    app = Flask(__name__, static_folder=str(FRONTEND_DIR), static_url_path="")
+    for bp in (auth_bp, robot_bp, rapid_bp, drafts_bp, vc_bp, vm_bp):
+        app.register_blueprint(bp)
 
     @app.after_request
     def disable_static_cache(response):
@@ -32,11 +31,10 @@ def create_app():
 
     @app.route("/")
     def index():
-        return send_from_directory("../frontend", "index.html")
+        return send_from_directory(str(FRONTEND_DIR), "index.html")
 
     return app
 
 
 if __name__ == "__main__":
-    app = create_app()
-    app.run(host=Config.HOST, port=Config.PORT, debug=Config.DEBUG)
+    create_app().run(host=Config.HOST, port=Config.PORT, debug=Config.DEBUG)

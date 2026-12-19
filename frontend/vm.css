@@ -35,6 +35,13 @@
 
 .vm-wide { grid-column: 1 / -1; }
 
+.vm-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.vm-input-row input { flex: 1; }
+
 .vm-checks {
   display: flex;
   flex-direction: column;
@@ -110,6 +117,75 @@
 .vm-actions {
   flex-wrap: wrap;
   margin-top: 14px;
+}
+
+.discover-box {
+  margin: 8px 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color, #ccc);
+  border-radius: 4px;
+}
+
+.discover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted, #666);
+}
+
+.discover-scan-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.discover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 155px;
+  overflow-y: auto;
+}
+
+.discover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color, #ccc);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.discover-row:hover { border-color: var(--primary, #2563eb); }
+.discover-main { min-width: 0; flex: 1; }
+.discover-title { font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.discover-sub {
+  font-size: 11px;
+  font-family: var(--mono-font, monospace);
+  color: var(--text-muted, #666);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.discover-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: var(--mono-font, monospace);
+  font-size: 10px;
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.discover-empty {
+  font-size: 11px;
+  color: var(--text-muted, #666);
+  padding: 2px 0;
 }
 
 @media (max-width: 560px) {

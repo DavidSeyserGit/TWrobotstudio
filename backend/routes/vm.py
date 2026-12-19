@@ -4,6 +4,7 @@ from functools import wraps
 
 from flask import Blueprint, jsonify, request
 
+from backend.discovery_service import discover_vmware
 from backend.routes import api_guard
 from backend.vm_diagnostics import run_preflight
 from backend.vm_service import get_status, start_vm, stop_vm, update_config
@@ -62,3 +63,10 @@ def vm_diagnose(_sid):
     username = str(payload.get("username") or "Default User")
     password = str(payload.get("password") or "robotics")
     return jsonify(run_preflight(overrides, username=username, password=password))
+
+
+@vm_bp.route("/discover", methods=["GET"])
+@local_only
+@api_guard(auth=False)
+def vm_discover(_sid):
+    return jsonify(discover_vmware())

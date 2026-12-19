@@ -26,7 +26,7 @@ a = Analysis(
     pathex=[str(ROOT)],
     binaries=binaries,
     datas=datas,
-    hiddenimports=[],
+    hiddenimports=["webview"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -61,5 +61,13 @@ if sys.platform == "darwin":
         name="RWS Studio.app",
         icon=None,
         bundle_identifier="studio.rws.desktop",
-        info_plist={"NSHighResolutionCapable": True},
+        info_plist={
+            "NSHighResolutionCapable": True,
+            "CFBundleDisplayName": "RWS Studio",
+            "CFBundleName": "RWS Studio",
+            "CFBundleShortVersionString": "1.0.0",
+            "NSAppTransportSecurity": {
+                "NSAllowsLocalNetworking": True,
+            },
+        },
     )

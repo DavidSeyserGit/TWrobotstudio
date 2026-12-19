@@ -4,6 +4,7 @@
  */
 
 import { api } from "./api.js";
+import { saveBinaryBlob } from "./localFiles.js";
 import { $, escapeHtml, toast } from "./ui.js";
 import { IDENTITY_POSE, poseMul } from "./sim/math.js";
 import { IRB2400_16 } from "./sim/kinematics.js";
@@ -187,10 +188,8 @@ export function createLive3dController({ isVirtual, isDark, onClose, onStateUpda
     $("vc-snap-save").addEventListener("click", async () => {
       const res = await api.vcExportSnapshot();
       if (!res.ok) { toast("Snapshot export failed", { type: "error" }); return; }
-      const url = URL.createObjectURL(res.blob);
-      const a = Object.assign(document.createElement("a"), { href: url, download: `${currentModelId}.irc5vc` });
-      a.click();
-      URL.revokeObjectURL(url);
+      const saved = await saveBinaryBlob(`${currentModelId}.irc5vc`, res.blob);
+      if (!saved?.ok) { if (!saved?.cancelled) toast(saved?.error || "Save failed", { type: "error" }); return; }
       toast(`Saved compressed snapshot (${(res.blob.size / 1024).toFixed(1)} KB)`, { type: "ok" });
     });
     $("vc-snap-load").addEventListener("click", () => $("vc-snap-file").click());

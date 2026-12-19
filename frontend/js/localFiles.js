@@ -1,14 +1,15 @@
 /**
  * Local RAPID files on the user's computer (no robot needed).
  *
- * Uses the File System Access API when the browser supports it (Chrome, Edge),
- * so files can be saved back in place. Other browsers fall back to a plain file
- * input for opening and a download for saving.
+ * Uses the native desktop dialog bridge (`window.pywebview.api`) when running
+ * inside RWS Studio's native window, the File System Access API in Chromium
+ * browsers, and a file input / download fallback elsewhere.
  */
 
 export const RAPID_EXTENSIONS = [".mod", ".modx", ".sys", ".sysx", ".prg"];
 
 const supportsFsAccess = typeof window !== "undefined" && "showOpenFilePicker" in window;
+const desktopApi = () => (typeof window !== "undefined" ? window.pywebview?.api || null : null);
 
 /** MODULE name declared in the source, or the file name without extension. */
 export function moduleNameFor(fileName, content) {
@@ -25,6 +26,16 @@ async function readFile(file, handle = null) {
 
 /** Let the user pick one or more files. Returns [{ name, content, handle }]. */
 export async function pickLocalFiles() {
+  const native = desktopApi();
+  if (native?.pick_rapid_files) {
+    const picked = await native.pick_rapid_files();
+    return (picked || []).map((item) => ({
+      name: item.name,
+      content: item.content,
+      handle: { nativePath: item.nativePath, name: item.name },
+    }));
+  }
+
   if (supportsFsAccess) {
     try {
       const handles = await window.showOpenFilePicker({
@@ -37,7 +48,6 @@ export async function pickLocalFiles() {
       if (err?.name === "AbortError") {
         return [];
       }
-      // Fall through to the classic input (e.g. picker blocked in an iframe).
     }
   }
 
@@ -56,7 +66,6 @@ export async function pickLocalFiles() {
 
 /** Read files dropped onto the page. Returns [{ name, content, handle }]. */
 export async function readDroppedFiles(dataTransfer) {
-  // DataTransfer is emptied once the drop handler yields, so grab everything now.
   const files = Array.from(dataTransfer.files || []);
   const items = Array.from(dataTransfer.items || []).filter((i) => i.kind === "file");
   const handlePromises = items.map((i) => (i.getAsFileSystemHandle ? i.getAsFileSystemHandle().catch(() => null) : null));
@@ -68,10 +77,17 @@ export async function readDroppedFiles(dataTransfer) {
 }
 
 /**
- * Re-read a previously granted FileSystemFileHandle from disk.
+ * Re-read a previously granted FileSystemFileHandle (or native desktop path) from disk.
  * When `request` is false, never prompts the user (safe during page load).
  */
 export async function readLocalHandle(handle, { request = false } = {}) {
+  if (handle?.nativePath) {
+    const native = desktopApi();
+    if (!native?.read_local_file) {
+      return { ok: false, reason: "no-handle" };
+    }
+    return native.read_local_file(handle.nativePath);
+  }
   if (!handle?.getFile) {
     return { ok: false, reason: "no-handle" };
   }
@@ -101,10 +117,23 @@ export async function readLocalHandle(handle, { request = false } = {}) {
 
 /**
  * Save content for a local tab. Writes back to the original file when we have
- * a writable handle, otherwise asks for a location or downloads the file.
- * Returns { ok, handle, name, method } or { ok: false, cancelled }.
+ * a native path or writable handle, otherwise asks for a location or downloads.
  */
 export async function saveLocalFile({ name, content, handle }) {
+  const native = desktopApi();
+  if (native?.save_rapid_file) {
+    const res = await native.save_rapid_file(name, content, handle?.nativePath || "");
+    if (!res?.ok) {
+      return res || { ok: false, error: "Save failed" };
+    }
+    return {
+      ok: true,
+      handle: { nativePath: res.nativePath, name: res.name },
+      name: res.name,
+      method: "saved",
+    };
+  }
+
   try {
     if (handle?.createWritable) {
       if (handle.requestPermission && (await handle.requestPermission({ mode: "readwrite" })) !== "granted") {
@@ -139,4 +168,24 @@ export async function saveLocalFile({ name, content, handle }) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return { ok: true, handle: null, name, method: "downloaded" };
+}
+
+/** Save a binary Blob (such as a .irc5vc snapshot) via native Save dialog or browser download. */
+export async function saveBinaryBlob(name, blob) {
+  const native = desktopApi();
+  if (native?.save_binary_base64) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    }
+    return native.save_binary_base64(name, btoa(binary));
+  }
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { ok: true, name };
 }

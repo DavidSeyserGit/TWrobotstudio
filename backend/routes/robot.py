@@ -15,6 +15,7 @@ from backend.control_service import (
     start_execution,
     stop_execution,
 )
+from backend.discovery_service import discover_controllers
 from backend.robot_service import read_calibration_data
 from backend.routes import api_guard
 from backend.rws_ops import get_system_info, robot_state
@@ -31,6 +32,14 @@ def _task_arg():
 @api_guard(auth=False)
 def system_info(sid):
     return jsonify({"ok": True, **get_system_info(sid)})
+
+
+@robot_bp.route("/robot/discover", methods=["GET"])
+@api_guard(auth=False)
+def robot_discover_route(_sid):
+    raw_port = str(request.environ.get("SERVER_PORT") or "").strip()
+    own_port = int(raw_port) if raw_port.isdigit() else None
+    return jsonify(discover_controllers(exclude_port=own_port))
 
 
 @robot_bp.route("/robot/state", methods=["GET"])

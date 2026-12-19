@@ -23,7 +23,14 @@ export function createVmControl({ onConnect }) {
         <h2>VMware ABB Virtual Controller</h2>
         <p class="vm-intro">Start a licensed Windows ABB image headlessly. ABB RobotWare and domain license-server enrollment run inside the Windows guest.</p>
         <div class="vm-grid">
-          <label class="vm-wide">Windows VM (.vmx) <input id="vm-vmx" type="text" placeholder="/path/to/ABB VC.vmwarevm/ABB VC.vmx" autocomplete="off"></label>
+          <label class="vm-wide">Windows VM (.vmx)
+            <span class="vm-input-row">
+              <input id="vm-vmx" type="text" placeholder="/path/to/ABB VC.vmwarevm/ABB VC.vmx" autocomplete="off">
+              <button type="button" class="tool-btn" id="vm-discover">Auto-discover</button>
+              <button type="button" class="tool-btn hidden" id="vm-browse-vmx">Browse…</button>
+            </span>
+          </label>
+          <div id="vm-found-list" class="discover-list vm-wide hidden"></div>
           <label class="vm-wide">vmrun path (optional; auto-detected) <input id="vm-vmrun" type="text" placeholder="/Applications/VMware Fusion.app/Contents/Public/vmrun" autocomplete="off"></label>
           <label>VMware type <select id="vm-type"><option value="auto">Auto</option><option value="fusion">Fusion</option><option value="ws">Workstation</option><option value="player">Player</option></select></label>
           <label>RWS port <input id="vm-port" type="number" min="1" max="65535" value="80"></label>
@@ -50,6 +57,11 @@ export function createVmControl({ onConnect }) {
       </form>`;
     document.body.appendChild(dialog);
     $("vm-close").addEventListener("click", () => dialog.close());
+    $("vm-discover").addEventListener("click", () => discoverVms({ autoFill: true, notify: true }));
+    $("vm-browse-vmx").addEventListener("click", async () => {
+      const picked = await window.pywebview?.api?.pick_vmx_file?.();
+      if (picked) $("vm-vmx").value = picked;
+    });
     $("vm-diagnose").addEventListener("click", () => diagnose());
     $("vm-save").addEventListener("click", () => save());
     $("vm-start").addEventListener("click", () => start());
@@ -234,11 +246,67 @@ export function createVmControl({ onConnect }) {
     onConnect?.(endpoint);
   }
 
+  async function discoverVms({ autoFill = false, notify = false } = {}) {
+    const box = $("vm-found-list");
+    if (!box) return;
+    $("vm-discover").disabled = true;
+    try {
+      const res = await api.vmDiscover();
+      if (!res.ok) throw new Error(res.data.error || `HTTP ${res.status}`);
+      const { vmrun_path: vmrun, vms = [], recommended } = res.data;
+      if (vmrun && !$("vm-vmrun").value.trim()) $("vm-vmrun").value = vmrun;
+      if (autoFill && recommended && !$("vm-vmx").value.trim()) {
+        $("vm-vmx").value = recommended.vmx_path;
+        if (recommended.rws_ready) {
+          $("vm-host").value = recommended.rws_host;
+          $("vm-port").value = recommended.rws_port;
+        }
+      }
+      if (!vms.length) {
+        box.classList.toggle("hidden", !notify);
+        if (notify) box.innerHTML = '<div class="discover-empty">No local .vmx images found in standard VMware folders.</div>';
+        return;
+      }
+      box.classList.remove("hidden");
+      box.innerHTML = vms.map((vm, i) => {
+        const badges = [
+          vm.running ? "RUNNING" : "STOPPED",
+          vm.guest_os || vm.guest_arch,
+          !vm.compatible ? "ARCH MISMATCH" : "",
+          vm.rws_ready ? `RWS ${vm.rws_host}:${vm.rws_port}` : (vm.guest_ip ? `IP ${vm.guest_ip}` : ""),
+        ].filter(Boolean);
+        return `<div class="discover-row" data-idx="${i}">
+          <div class="discover-main">
+            <div class="discover-title"><strong>${escapeHtml(vm.name)}</strong> ${badges.map((b) => `<span class="discover-badge">${escapeHtml(b)}</span>`).join(" ")}</div>
+            <div class="discover-sub">${escapeHtml(vm.vmx_path)}</div>
+          </div>
+          <button type="button" class="tool-btn discover-use">Select</button>
+        </div>`;
+      }).join("");
+      box.querySelectorAll(".discover-row").forEach((row) => {
+        row.addEventListener("click", () => {
+          const picked = vms[Number(row.dataset.idx)];
+          if (!picked) return;
+          $("vm-vmx").value = picked.vmx_path;
+          if (picked.rws_ready || picked.guest_ip) $("vm-host").value = picked.rws_host;
+          if (picked.rws_ready) $("vm-port").value = picked.rws_port;
+          toast(`Selected ${picked.name}`, { type: "ok", timeout: 1600 });
+        });
+      });
+    } catch (error) {
+      if (notify) showError(error.message || "VM discovery failed");
+    } finally {
+      $("vm-discover").disabled = busy;
+    }
+  }
+
   async function open() {
     build();
+    $("vm-browse-vmx")?.classList.toggle("hidden", !window.pywebview?.api?.pick_vmx_file);
     showError("");
     dialog.showModal();
     await refresh(true);
+    discoverVms({ autoFill: !$("vm-vmx").value.trim(), notify: false });
     clearInterval(timer);
     timer = setInterval(() => { if (!busy) refresh(); }, POLL_MS);
   }

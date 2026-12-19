@@ -44,6 +44,7 @@ async function call(method, path, { json, text, raw = false } = {}) {
 
 export const api = {
   me: () => call("GET", "/api/me"),
+  robotDiscover: () => call("GET", "/api/robot/discover"),
   connect: (ip) => call("POST", "/api/connect", { json: { ip } }),
   login: (username, password) => call("POST", "/api/login", { json: { username, password } }),
   logout: () => call("POST", "/api/logout", { json: {} }),
@@ -73,6 +74,7 @@ export const api = {
   vmStart: () => call("POST", "/api/vm/start", { json: {} }),
   vmStop: () => call("POST", "/api/vm/stop", { json: {} }),
   vmDiagnose: (payload = {}) => call("POST", "/api/vm/diagnose", { json: payload }),
+  vmDiscover: () => call("GET", "/api/vm/discover"),
   vcInfo: () => call("GET", "/api/vc/info"),
   vcTelemetry: () => call("GET", "/api/vc/telemetry"),
   vcOpmode: (mode) => call("POST", "/api/vc/opmode", { json: { mode } }),

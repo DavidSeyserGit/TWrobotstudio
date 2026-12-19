@@ -15,6 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from backend.app import create_app
+from backend.desktop_window import DesktopBridge
 from backend.paths import programs_dir, resource_root, writable_root
 from backend.rws_client import probe_rws_endpoint
 from backend.vm_config import CONFIG_ENV, ENV_FIELDS, load_config, save_config, validate
@@ -43,7 +44,8 @@ class TestVMConfig(EnvironmentTestCase):
         self.assertEqual(saved["rws_port"], 8081)
         self.assertTrue(saved["auto_start"])
         self.assertEqual(load_config()["license_server"], "ls.internal")
-        self.assertEqual(os.stat(self.config_file).st_mode & 0o777, 0o600)
+        if os.name != "nt":
+            self.assertEqual(os.stat(self.config_file).st_mode & 0o777, 0o600)
         with self.assertRaises(ValueError):
             save_config({"rws_port": 0})
         with self.assertRaises(ValueError):
@@ -216,6 +218,42 @@ class TestFrozenPaths(EnvironmentTestCase):
             self.assertEqual(resource_root(), (Path(self.temp.name) / "bundle").resolve())
             self.assertEqual(writable_root(), Path(self.temp.name))
             self.assertEqual(programs_dir(), Path(self.temp.name) / "programs")
+
+    def test_desktop_bridge_native_open_read_and_save(self):
+        import base64
+        sample = Path(self.temp.name) / "MainModule.mod"
+        sample.write_text("MODULE MainModule\nENDMODULE\n", encoding="utf-8")
+        saved_as = Path(self.temp.name) / "SavedAs.mod"
+        snap_out = Path(self.temp.name) / "test.irc5vc"
+
+        class StubWindow:
+            next_result = (str(sample),)
+
+            def create_file_dialog(self, *args, **kwargs):
+                return self.next_result
+
+        win = StubWindow()
+        bridge = DesktopBridge(lambda: win)
+        picked = bridge.pick_rapid_files()
+        self.assertEqual(len(picked), 1)
+        self.assertEqual(picked[0]["name"], "MainModule.mod")
+        self.assertEqual(bridge.read_local_file(str(sample))["content"], "MODULE MainModule\nENDMODULE\n")
+
+        # Direct in-place save without opening Save-As dialog
+        res = bridge.save_rapid_file("MainModule.mod", "MODULE MainModule\n! edited\nENDMODULE\n", str(sample))
+        self.assertTrue(res["ok"])
+        self.assertIn("! edited", sample.read_text(encoding="utf-8"))
+
+        # Save-As when Cocoa returns a str path instead of a tuple
+        win.next_result = str(saved_as)
+        res2 = bridge.save_rapid_file("SavedAs.mod", "MODULE SavedAs\nENDMODULE\n", "")
+        self.assertEqual(res2["nativePath"], str(saved_as))
+        self.assertTrue(saved_as.is_file())
+
+        win.next_result = str(snap_out)
+        res3 = bridge.save_binary_base64("test.irc5vc", base64.b64encode(b"vc-bytes").decode())
+        self.assertTrue(res3["ok"])
+        self.assertEqual(snap_out.read_bytes(), b"vc-bytes")
 
 
 class TestPreflightDiagnostics(EnvironmentTestCase):

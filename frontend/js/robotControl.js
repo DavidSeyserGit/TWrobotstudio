@@ -25,7 +25,7 @@ export function createRobotControl({
   onErrorRefreshElog,
 }) {
   let connected = false, robotIp = "", robotState = null;
-  let execBusy = false, speedDragging = false, pollTimer = null;
+  let execBusy = false, speedDragging = false, pollTimer = null, scanBusy = false;
 
   const isVirtual = () => /^virtual($|:|\/)/i.test(robotIp);
 
@@ -73,6 +73,47 @@ export function createRobotControl({
     applyState(res.ok ? res.data : { reachable: false });
   }
 
+  async function scanControllers() {
+    const list = $("discover-list"), btn = $("btn-discover-scan");
+    if (!list || scanBusy) return;
+    scanBusy = true;
+    if (btn) btn.disabled = true;
+    list.innerHTML = '<div class="discover-empty">Scanning Service Port, local LAN &amp; VMware…</div>';
+    try {
+      const res = await api.robotDiscover();
+      const items = res.ok ? (res.data.controllers || []) : [];
+      const nets = res.ok ? (res.data.scanned_subnets || []) : [];
+      if (!items.length) {
+        const scope = nets.length ? ` on ${escapeHtml(nets.join(", "))}` : "";
+        list.innerHTML = `<div class="discover-empty">No ABB RWS controller found${scope}. Enter an IP below or run Virtual IRC5.</div>`;
+        return;
+      }
+      list.innerHTML = items.map((c, idx) => {
+        const meta = [c.endpoint, c.rw_version, OPMODE_NAMES[c.opmode] || c.opmode].filter(Boolean).join(" · ");
+        return `<div class="discover-row" data-idx="${idx}">
+          <div class="discover-main">
+            <div class="discover-title"><strong>${escapeHtml(c.name)}</strong> <span class="discover-badge">${escapeHtml(c.source_label)}</span></div>
+            <div class="discover-sub">${escapeHtml(meta)}</div>
+          </div>
+          <button type="button" class="tool-btn primary discover-use" data-idx="${idx}">Connect</button>
+        </div>`;
+      }).join("");
+      list.querySelectorAll(".discover-row").forEach((row) => {
+        row.addEventListener("click", (e) => {
+          const item = items[Number(row.dataset.idx)];
+          if (!item) return;
+          $("robot-ip").value = item.endpoint;
+          if (e.target.closest(".discover-use")) {
+            connectWith(item.endpoint, $("username").value, $("password").value);
+          }
+        });
+      });
+    } finally {
+      scanBusy = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function openConnectDialog() {
     try {
       const last = localStorage.getItem(LAST_IP_KEY);
@@ -81,6 +122,7 @@ export function createRobotControl({
     $("connect-error").classList.add("hidden");
     $("connect-dialog").showModal();
     $("robot-ip").select();
+    scanControllers();
   }
 
   function onAuthenticated(ip) {
@@ -266,6 +308,7 @@ export function createRobotControl({
 
   function init() {
     $("connect-form").addEventListener("submit", onConnectSubmit);
+    $("btn-discover-scan")?.addEventListener("click", scanControllers);
     $("btn-connect-virtual")?.addEventListener("click", () => connectWith("virtual", "Default User", "robotics"));
     $("btn-connect-cancel").addEventListener("click", () => $("connect-dialog").close());
     bindMenu($("robot-pill"), $("robot-menu"), {

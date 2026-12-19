@@ -9,7 +9,8 @@ Browser-based control UI, offline 3D IRB 2400-16 simulator, and official-SDK MCP
 ```
 backend/
   app.py            Flask application factory; registers blueprints and serves frontend/
-  launcher.py       Localhost desktop launcher with opt-in VM lifecycle hooks
+  launcher.py       Localhost desktop launcher with native window & opt-in VM hooks
+  desktop_window.py Native OS WebView window (pywebview) & file dialog JS bridge
   paths.py          Frozen-resource and per-user writable path resolution
   config.py         Configuration (env vars, defaults)
   state.py          In-memory session storage keyed by X-Session-Id
@@ -27,16 +28,17 @@ backend/
   vmware.py         Injectable vmrun discovery, guest IP, .vmx arch & headless lifecycle
   vm_service.py     VM status, HTTP RWS readiness, guest IP fallback, and launcher hooks
   vm_diagnostics.py End-to-end preflight checks (VMware, .vmx arch, license DNS/port, RWS)
+  discovery_service.py Auto-discovery for ABB RWS controllers (Service Port/LAN/VM) & .vmx files
   routes/
     __init__.py     Shared session_id(), api_guard(), and blueprint exports
     auth.py         /api/connect, /api/login, /api/logout, /api/me
-    robot.py        /api/system, /api/robot/{state,position,elog,calibration,start,stop,resetpp,speed,motors},
+    robot.py        /api/system, /api/robot/{discover,state,position,elog,calibration,start,stop,resetpp,speed,motors},
                     /api/io/{signals,signal}, /api/files, /api/file
     rapid.py        /api/rapid/{tasks,module,push,symbols,symbol}
     drafts.py       /api/drafts, /api/draft, /api/draft/diff
     vc.py           /api/vc/{info,telemetry,opmode,safety,input,jog,model,timescale,reset,snapshot},
                     /api/robot/{subscription,ws,stream}
-    vm.py           loopback-only /api/vm/{status,config,start,stop,diagnose}
+    vm.py           loopback-only /api/vm/{status,config,start,stop,diagnose,discover}
 ```
 
 ### Portable bundle (`packaging/`, `scripts/build_bundle.py`)

@@ -37,7 +37,7 @@ The script rebuilds `irc5_vc`, runs PyInstaller, and writes an archive under `di
 - Linux: `RWSStudio-linux-<arch>.tar.gz`.
 - Windows: `RWSStudio-windows-<arch>.zip`.
 
-Build each OS/architecture on its own host or use the **Portable bundle** GitHub Actions workflow. Cross-compiling a PyInstaller/PyO3 application from one OS is not supported. CI uploads unsigned artifacts; it does not publish a release.
+Build each OS/architecture on its own host or use the **Portable bundle** GitHub Actions workflow (`.github/workflows/bundle.yml`), which builds `macos-arm64`, `macos-x86_64`, `windows-x86_64`, `linux-x86_64`, and `linux-arm64` automatically for free on public GitHub repositories and attaches all archives to a GitHub Release whenever a `v*` tag (for example `v1.0.0`) is pushed. Cross-compiling a PyInstaller/PyO3 application from one OS is not supported. CI artifacts are unsigned.
 
 For a quick source launch without building an installer:
 
@@ -45,7 +45,7 @@ For a quick source launch without building an installer:
 .venv/bin/python rws_studio.py
 ```
 
-The launcher uses localhost and an available port by default. Set `PORT=8080` to request a specific port or `RWS_STUDIO_NO_BROWSER=1` to suppress browser opening.
+By default, RWS Studio opens in its own **native OS desktop window** (Apple `WKWebView` on macOS, Microsoft `WebView2` on Windows, `WebKitGTK`/Qt on Linux, with native Open/Save file dialogs) backed by a localhost server (`127.0.0.1:8080`). Closing the window shuts down the server cleanly. Set `RWS_STUDIO_BROWSER=1` to open in your default browser instead, `PORT=8080` to request a specific port, or `RWS_STUDIO_NO_BROWSER=1` for headless operation.
 
 ## Prepare each user's VMware image
 

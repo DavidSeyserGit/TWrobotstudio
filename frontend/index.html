@@ -53,6 +53,13 @@
     <dialog class="dialog" id="connect-dialog">
       <form method="dialog" id="connect-form">
         <h2>Connect to robot</h2>
+        <div class="discover-box" id="discover-box">
+          <div class="discover-head">
+            <span>Auto-discovered controllers</span>
+            <button type="button" class="tool-btn discover-scan-btn" id="btn-discover-scan">↻ Scan</button>
+          </div>
+          <div class="discover-list" id="discover-list"></div>
+        </div>
         <label>Robot IP <input type="text" id="robot-ip" value="192.168.125.1" autocomplete="off" required></label>
         <label>User <input type="text" id="username" value="Default User" autocomplete="username"></label>
         <label>Password <input type="password" id="password" value="robotics" autocomplete="current-password"></label>

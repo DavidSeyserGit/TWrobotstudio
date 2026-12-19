@@ -5,6 +5,7 @@ from functools import wraps
 from flask import Blueprint, jsonify, request
 
 from backend.routes import api_guard
+from backend.vm_diagnostics import run_preflight
 from backend.vm_service import get_status, start_vm, stop_vm, update_config
 
 vm_bp = Blueprint("vm", __name__, url_prefix="/api/vm")
@@ -48,3 +49,16 @@ def vm_start(_sid):
 @api_guard(auth=False)
 def vm_stop(_sid):
     return jsonify(stop_vm())
+
+
+@vm_bp.route("/diagnose", methods=["POST"])
+@local_only
+@api_guard(auth=False)
+def vm_diagnose(_sid):
+    payload = request.get_json(force=True, silent=True) or {}
+    if not isinstance(payload, dict):
+        payload = {}
+    overrides = payload.get("config") if isinstance(payload.get("config"), dict) else None
+    username = str(payload.get("username") or "Default User")
+    password = str(payload.get("password") or "robotics")
+    return jsonify(run_preflight(overrides, username=username, password=password))

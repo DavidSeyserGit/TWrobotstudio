@@ -72,6 +72,7 @@ export const api = {
   vmConfig: (config) => call("PUT", "/api/vm/config", { json: config }),
   vmStart: () => call("POST", "/api/vm/start", { json: {} }),
   vmStop: () => call("POST", "/api/vm/stop", { json: {} }),
+  vmDiagnose: (payload = {}) => call("POST", "/api/vm/diagnose", { json: payload }),
   vcInfo: () => call("GET", "/api/vc/info"),
   vcTelemetry: () => call("GET", "/api/vc/telemetry"),
   vcOpmode: (mode) => call("POST", "/api/vc/opmode", { json: { mode } }),

@@ -25,6 +25,8 @@ Use Python 3.12 or a newer version supported by PyInstaller and PyO3, plus Rust/
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-build.txt
 .venv/bin/python scripts/build_bundle.py
+# On macOS, pass --install to build and atomically update /Applications/RWS Studio.app:
+.venv/bin/python scripts/build_bundle.py --install
 ```
 
 On Windows, use `.venv\\Scripts\\python` instead of `.venv/bin/python`.
@@ -48,16 +50,25 @@ The launcher uses localhost and an available port by default. Set `PORT=8080` to
 ## Prepare each user's VMware image
 
 1. Install a VMware product that provides `vmrun`: Fusion on macOS, Workstation/Player on Linux or Windows.
-2. Create or obtain a legally licensed Windows 64-bit VM with the ABB RobotStudio/RobotWare version required by your robot. Enroll that guest with your existing license server using ABB's documented procedure.
-3. Configure VMware networking and any port forwarding so the host can reach the guest's RWS HTTP endpoint. Record the guest/host address and port; the default is `127.0.0.1:80`, which is only appropriate when port forwarding is configured.
-4. Verify that the ABB VC starts and RWS responds before enabling automatic startup. VMware Tools is recommended for clean soft shutdowns.
-5. In RWS Studio choose **Connect to robot → VMware ABB VC**. Select the `.vmx` file, optionally set the `vmrun` path, enter the RWS host/port, and choose **Start VM**. Once RWS is ready, choose **Connect to controller** and log in with the ABB controller credentials.
+2. Create or obtain a legally licensed Windows 64-bit VM with the ABB RobotStudio/RobotWare version required by your robot. Enroll that guest with your existing domain license server using ABB's documented procedure.
+   - **Domain license servers**: neither the student's macOS/Linux host nor the Windows guest typically needs full Active Directory domain join as long as the student is on campus Wi-Fi or university VPN so internal DNS resolves the license server FQDN (for example `lic.uni.edu`) and the license server port (`27000` FlexNet, `5093` Sentinel RMS UDP/TCP, or `443` HTTPS) is reachable from inside the Windows guest over VMware NAT.
+3. Inside the Windows VM, install **VMware Tools** and run the bundled setup/diagnostic script in an elevated PowerShell prompt while an ABB Virtual Controller is running:
 
-The license-server field in the dialog is local setup metadata only. RWS Studio does not install ABB software, activate a license, or prove that the guest is enrolled. Do not distribute the VM image unless your ABB agreement explicitly permits it.
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\windows_abb_guest_setup.ps1 -LicenseServer lic.uni.edu -ApplyPortProxy
+   ```
+
+   This verifies guest DNS/license-server reachability, confirms ABB RWS answers on `127.0.0.1:80` with an ABB Digest challenge (and isn't shadowed by Windows IIS), forwards `0.0.0.0:<port> -> 127.0.0.1:80` when ABB VC binds loopback only, and opens the Windows Defender Firewall inbound rule.
+4. In RWS Studio choose **Connect to robot → VMware ABB VC**:
+   - Select the `.vmx` file, enter your domain license server (`lic.uni.edu` or `27000@lic.uni.edu`), and leave RWS host at `127.0.0.1` (RWS Studio automatically queries VMware Tools via `vmrun getGuestIPAddress` when `127.0.0.1` is not port-forwarded) or enter the guest IP explicitly.
+   - Click **Test setup** to run the 6-point preflight checklist (VMware `vmrun`, `.vmx` CPU architecture match, campus DNS/license-server reachability, guest IP discovery, genuine ABB RWS HTTP response, and RobotWare Digest login / non-`SYSFAIL` boot status).
+   - Choose **Start VM**, then **Connect to controller** once RWS reports ready.
+
+RWS Studio does not install ABB software or activate a license; license checkout happens inside the Windows ABB guest. Do not distribute the VM image unless your ABB agreement explicitly permits it.
 
 ### Apple Silicon and portability
 
-The app itself has separate macOS Intel and Apple Silicon builds. ABB's official VC is a Windows component; a Windows ARM guest, an emulated Intel/AMD guest, and a particular ABB RobotWare release are not interchangeable. Validate the exact ABB version, guest architecture, VMware version, and license type with ABB before classroom deployment. If the official VC is unsupported on a host, use a supported Windows machine or the native fallback rather than claiming equivalent fidelity.
+The app itself has separate macOS Intel and Apple Silicon builds, **but VMware Fusion on Apple Silicon (`arm64`) Macs only boots ARM64 VMs (Windows 11 ARM64)** — an `x86_64` Windows `.vmx` template built on Intel/AMD Linux or Windows will not boot on M-series Macs (RWS Studio's **Test setup** flags this mismatch immediately). Before rolling out to Mac students with M1–M4 laptops, test whether your exact ABB RobotWare Virtual Controller and floating license client work under Windows 11 ARM64's x64 emulation; if ABB's license driver or VC requires native x86_64 Windows, use RWS Studio's built-in Rust **Virtual IRC5** offline or connect RWS Studio to a campus lab Windows VC host over VPN.
 
 ## Configuration and security
 

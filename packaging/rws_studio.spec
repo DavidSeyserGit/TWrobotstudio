@@ -17,6 +17,8 @@ binaries = [(str(extension_path), ".")] if extension_path.is_file() else []
 datas = [
     (str(ROOT / "frontend"), "frontend"),
     (str(ROOT / "programs"), "programs"),
+    (str(ROOT / "docs" / "BUNDLE.md"), "docs"),
+    (str(ROOT / "scripts" / "windows_abb_guest_setup.ps1"), "scripts"),
 ]
 
 a = Analysis(

@@ -24,8 +24,9 @@ backend/
   draft_service.py  Local draft storage & pre-push module backups (.drafts/)
   sim_service.py    Python bridge to robot_mcp/sim_runner.mjs
   vm_config.py      Per-user VMware/RWS settings and validation
-  vmware.py         Injectable vmrun discovery and headless lifecycle adapter
-  vm_service.py     VM status, RWS readiness, and launcher hooks
+  vmware.py         Injectable vmrun discovery, guest IP, .vmx arch & headless lifecycle
+  vm_service.py     VM status, HTTP RWS readiness, guest IP fallback, and launcher hooks
+  vm_diagnostics.py End-to-end preflight checks (VMware, .vmx arch, license DNS/port, RWS)
   routes/
     __init__.py     Shared session_id(), api_guard(), and blueprint exports
     auth.py         /api/connect, /api/login, /api/logout, /api/me
@@ -35,7 +36,7 @@ backend/
     drafts.py       /api/drafts, /api/draft, /api/draft/diff
     vc.py           /api/vc/{info,telemetry,opmode,safety,input,jog,model,timescale,reset,snapshot},
                     /api/robot/{subscription,ws,stream}
-    vm.py           loopback-only /api/vm/{status,config,start,stop}
+    vm.py           loopback-only /api/vm/{status,config,start,stop,diagnose}
 ```
 
 ### Portable bundle (`packaging/`, `scripts/build_bundle.py`)

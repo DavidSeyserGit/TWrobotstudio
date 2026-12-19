@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -49,6 +51,29 @@ def _same_path(left: str, right: str) -> bool:
     return os.path.normcase(str(Path(left).expanduser().resolve())) == os.path.normcase(
         str(Path(right).expanduser().resolve())
     )
+
+
+_GUEST_OS_RE = re.compile(r'^\s*guestos\s*=\s*"([^"]*)"', re.IGNORECASE | re.MULTILINE)
+
+
+def inspect_vmx_arch(vmx_path: Path) -> dict:
+    """Read guestOS from a .vmx file and classify its target CPU architecture."""
+    try:
+        raw = Path(vmx_path).expanduser().read_bytes()[:65536].decode("utf-8", errors="replace")
+    except OSError:
+        return {"guest_os": "", "guest_arch": "unknown"}
+    match = _GUEST_OS_RE.search(raw)
+    guest_os = match.group(1).strip() if match else ""
+    lower = guest_os.lower()
+    if not lower:
+        arch = "unknown"
+    elif lower.startswith("arm-") or "-arm" in lower or "aarch64" in lower:
+        arch = "arm64"
+    elif "64" in lower:
+        arch = "x86_64"
+    else:
+        arch = "x86"
+    return {"guest_os": guest_os, "guest_arch": arch}
 
 
 class VMwareDriver:
@@ -102,6 +127,27 @@ class VMwareDriver:
                 paths.append(value)
         return paths
 
+    def guest_ip(self, timeout: int = 3) -> str:
+        """Return the running guest's DHCP IP via VMware Tools, or '' if unavailable."""
+        if not self.config.get("vmx_path") or not self.vmx_path.is_file():
+            return ""
+        try:
+            output = self._execute(["getGuestIPAddress", str(self.vmx_path)], timeout=timeout)
+        except VMwareError:
+            return ""
+        for line in output.splitlines():
+            token = line.strip().strip('"')
+            if not token:
+                continue
+            try:
+                addr = ipaddress.ip_address(token)
+            except ValueError:
+                continue
+            if addr.is_unspecified or addr.is_loopback or addr.is_link_local:
+                continue
+            return str(addr)
+        return ""
+
     def status(self) -> dict:
         vmx = self.vmx_path
         base = {
@@ -109,14 +155,20 @@ class VMwareDriver:
             "vmx_path": str(vmx) if self.config.get("vmx_path") else "",
             "vm_type": self.vm_type,
             "vmrun_path": find_vmrun(self.config.get("vmrun_path", "")) or "",
+            "guest_os": "",
+            "guest_arch": "unknown",
+            "guest_ip": "",
         }
         if not self.config.get("vmx_path"):
             return {**base, "state": "unconfigured"}
         if not vmx.is_file():
             return {**base, "state": "missing"}
-        if not find_vmrun(self.config.get("vmrun_path", "")):
+        base.update(inspect_vmx_arch(vmx))
+        if not base["vmrun_path"]:
             return {**base, "state": "unavailable"}
         running = any(_same_path(vmx, path) for path in self._running_paths())
+        if running:
+            base["guest_ip"] = self.guest_ip()
         return {**base, "state": "running" if running else "stopped"}
 
     def start(self) -> dict:
